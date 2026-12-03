@@ -1043,19 +1043,63 @@ void RequirementsParser::setCriterionChecked(Requirement &req, int index, bool d
 
     QStringList lines = req.rawContent.split(QStringLiteral("\n"));
     const QString marker = QStringLiteral("- [");
+    static const QRegularExpression numberedLine(QStringLiteral("^\\s*\\d+\\.\\s+"));
 
+    // The list the manager draws is acceptanceCriteria, which comes from FOUR
+    // dialects in document order and only inside the criteria section
+    // (REQ-SW-PL-111). Counting only `- [` here put the tick on a different
+    // criterion as soon as a heading, a numbered entry or a table row came
+    // first — the index and the line have to be found by the same rule the
+    // parser used.
+    bool inCriteria = false;
     int matched = 0;
+    Requirement probe; // only the "is this line a criterion" answer is used
     for (QString &line : lines) {
-        if (line.startsWith(marker)) {
-            if (matched == index) {
-                line = QStringLiteral("- [%1] %2")
-                           .arg(done ? QStringLiteral("x") : QStringLiteral(" "))
-                           .arg(req.acceptanceCriteria.at(index));
-                req.criteriaDone[index] = done;
-                break;
-            }
-            ++matched;
+        const QString trimmed = line.trimmed();
+        if (trimmed.startsWith(QStringLiteral("## "))) {
+            inCriteria = isCriteriaHeading(trimmed.mid(3).trimmed());
+            continue;
         }
+        if (!inCriteria)
+            continue;
+
+        const bool isHeading =
+            trimmed.startsWith(QStringLiteral("### "))
+            && appendCriterionHeading(line, probe);
+        const bool isCheckbox = !isHeading && line.startsWith(marker);
+        const bool isNumberedOrTable =
+            !isHeading && !isCheckbox && appendCriterionLine(line, probe);
+        if (!isHeading && !isCheckbox && !isNumberedOrTable)
+            continue;
+
+        if (matched != index) {
+            ++matched;
+            continue;
+        }
+
+        if (isCheckbox) {
+            line = QStringLiteral("- [%1] %2")
+                       .arg(done ? QStringLiteral("x") : QStringLiteral(" "))
+                       .arg(req.acceptanceCriteria.at(index));
+            req.criteriaDone[index] = done;
+        } else if (isNumberedOrTable && numberedLine.match(line).hasMatch()) {
+            // A numbered criterion has no checkbox syntax of its own: keep the
+            // number as visible text and give the line a bullet, which the
+            // parser already counts inside the section (REQ-SW-PL-111). A
+            // heading or a table row has no safe rewrite without new syntax,
+            // so it is left untouched — never a different criterion.
+            int indentEnd = 0;
+            while (indentEnd < line.size()
+                   && (line.at(indentEnd) == QLatin1Char(' ')
+                       || line.at(indentEnd) == QLatin1Char('\t')))
+                ++indentEnd;
+            line = line.left(indentEnd)
+                   + QStringLiteral("- [%1] %2")
+                         .arg(done ? QStringLiteral("x") : QStringLiteral(" "))
+                         .arg(trimmed);
+            req.criteriaDone[index] = done;
+        }
+        break;
     }
     req.rawContent = lines.join(QStringLiteral("\n"));
 }

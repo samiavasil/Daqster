@@ -2238,5 +2238,68 @@ void TestParser::parseDirectories_skippedDedupedAcrossRoots()
              qPrintable(skipped.first().path));
 }
 
+void TestParser::tickNumberedCriterion_becomesCheckboxWithNumber()
+{
+    // REQ-SW-PL-111: the manager draws a checkbox for every criterion, but the
+    // tick used to count only `- [` lines, so a numbered criterion either did
+    // nothing or rewrote a different one. The fix keeps the number visible and
+    // writes a bullet the parser already counts inside the section.
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString activeDir = QDir(temp.path())
+                                  .filePath(QStringLiteral("DevelopmentProcess/requirements/active"));
+    const QString path = writeFixture(
+        activeDir, QStringLiteral("REQ-SW-PL-911-numbered.md"),
+        QStringLiteral(
+            "# REQ-SW-PL-911: Numbered criteria\n\n"
+            "- **Статус:** ACTIVE\n\n"
+            "## Накратко\n\nФикстура.\n\n"
+            "## Как ще разберем, че работи\n\n"
+            "1. Първи критерий.\n"
+            "2. Втори критерий.\n"));
+    QVERIFY(!path.isEmpty());
+
+    QVector<Requirement> parsed = RequirementsParser::parseDirectory(temp.path());
+    const Requirement *found = findRequirement(parsed, QStringLiteral("REQ-SW-PL-911"));
+    QVERIFY2(found, "the numbered fixture must parse");
+    QCOMPARE(found->acceptanceCriteria.size(), 2);
+    QVERIFY(!found->criteriaDone.at(0));
+    QVERIFY(!found->criteriaDone.at(1));
+
+    Requirement req = *found;
+    RequirementsParser::setCriterionChecked(req, 1, true);
+    QVERIFY(req.criteriaDone.at(1));
+    QVERIFY2(req.rawContent.contains(QStringLiteral("- [x] 2. Втори критерий.")),
+             qPrintable(req.rawContent));
+    QVERIFY2(req.rawContent.contains(QStringLiteral("\n1. Първи критерий.\n")),
+             "the criterion before it must not move");
+    QVERIFY(RequirementsParser::writeRequirement(req));
+
+    parsed = RequirementsParser::parseDirectory(temp.path());
+    found = findRequirement(parsed, QStringLiteral("REQ-SW-PL-911"));
+    QVERIFY(found);
+    QCOMPARE(found->acceptanceCriteria.size(), 2);
+    QVERIFY(!found->criteriaDone.at(0));
+    QVERIFY(found->criteriaDone.at(1));
+    // The number stays part of the visible text.
+    QCOMPARE(found->acceptanceCriteria.at(1), QStringLiteral("2. Втори критерий."));
+    // AC4: the counter reads the same vector, so one of two is done.
+    QCOMPARE(found->criteriaDone.count(true), 1);
+
+    // Untick returns it to an OPEN bullet, number still visible.
+    req = *found;
+    RequirementsParser::setCriterionChecked(req, 1, false);
+    QVERIFY(!req.criteriaDone.at(1));
+    QVERIFY2(req.rawContent.contains(QStringLiteral("- [ ] 2. Втори критерий.")),
+             qPrintable(req.rawContent));
+    QVERIFY(RequirementsParser::writeRequirement(req));
+
+    parsed = RequirementsParser::parseDirectory(temp.path());
+    found = findRequirement(parsed, QStringLiteral("REQ-SW-PL-911"));
+    QVERIFY(found);
+    QVERIFY(!found->criteriaDone.at(1));
+    QCOMPARE(found->criteriaDone.count(true), 0);
+}
+
 // No QTEST_GUILESS_MAIN here: the three test classes share one binary whose
 // main lives in test_main.cpp.

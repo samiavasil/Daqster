@@ -380,6 +380,8 @@ private slots:
     void doneCandidateCounterHonoursDependencies();
     // REQ-SW-PL-110 Fix 1: a candidate file that cannot be read is shown.
     void skippedFilesShownInRootStatus();
+    // REQ-SW-PL-111: the numbered criterion has a checkbox and it writes.
+    void numberedCriteriaAreTickableInManager();
     void markDoneArchivesWithOneHistoryRow();
 };
 
@@ -1570,6 +1572,55 @@ void TestWidgets::doneCandidateCounterAndBadge()
     QCOMPARE(restore.write(before), qint64(before.size()));
     restore.close();
     QCOMPARE(readBytes(path), before);
+}
+
+void TestWidgets::numberedCriteriaAreTickableInManager()
+{
+    // REQ-SW-PL-111 AC1/AC2: a numbered criterion is drawn with a checkbox and
+    // the tick through the manager reaches the file — not a different line.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString root = makeRequirementsRoot(dir);
+    const QString activeDir =
+        QDir(root).filePath(QStringLiteral("DevelopmentProcess/requirements/active"));
+    const QString path =
+        writeRequirement(activeDir, QStringLiteral("REQ-SW-PL-911-numbered.md"),
+                         QStringLiteral(
+                             "# REQ-SW-PL-911: Numbered criteria\n\n"
+                             "- **Статус:** ACTIVE\n\n"
+                             "## Накратко\n\nФикстура.\n\n"
+                             "## Как ще разберем, че работи\n\n"
+                             "1. Първи критерий.\n"
+                             "2. Втори критерий.\n"));
+    QVERIFY(!path.isEmpty());
+
+    RequirementsWidget widget;
+    widget.openDirectory(root);
+    widget.resize(900, 700);
+    widget.show();
+    QCoreApplication::processEvents();
+
+    QTreeView *tree = widget.findChild<QTreeView *>(QStringLiteral("requirementsTree"));
+    QVERIFY(tree);
+    const QModelIndex row = viewIndexForId(tree->model(), QStringLiteral("REQ-SW-PL-911"));
+    QVERIFY2(row.isValid(), "the numbered fixture must be in the tree");
+    tree->setCurrentIndex(row);
+    QCoreApplication::processEvents();
+
+    QListWidget *criteria = widget.findChild<QListWidget *>();
+    QVERIFY2(criteria, "the criteria list must exist");
+    QCOMPARE(criteria->count(), 2);
+    for (int i = 0; i < criteria->count(); ++i)
+        QVERIFY(criteria->item(i)->flags() & Qt::ItemIsUserCheckable);
+    QCOMPARE(criteria->item(1)->checkState(), Qt::Unchecked);
+
+    // The same click path the user takes: the item changes state and the
+    // widget writes the file.
+    criteria->item(1)->setCheckState(Qt::Checked);
+    const QString text = readAll(path);
+    QVERIFY2(text.contains(QStringLiteral("- [x] 2. Втори критерий.")), qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("\n1. Първи критерий.\n")),
+             "the other criterion must not be touched");
 }
 
 void TestWidgets::skippedFilesShownInRootStatus()

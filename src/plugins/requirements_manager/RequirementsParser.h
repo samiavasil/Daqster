@@ -346,6 +346,14 @@ public:
     /**
      * @brief Updates the checkbox state of a single acceptance criterion
      *        inside req.rawContent (in-place line replacement).
+     *
+     * @p index is the criterion's position in `acceptanceCriteria`, so the
+     * line is found with the SAME rule the parser used: four dialects in
+     * document order, inside the criteria section only (REQ-SW-PL-111). A
+     * `- [ ]` line is rewritten as before; a numbered `N. text` line becomes
+     * `- [x] N. text` / `- [ ] N. text`, keeping the number as visible text.
+     * A heading or a table row is left untouched: it has no checkbox syntax
+     * of its own, and rewriting a different line would be worse than no-op.
      */
     static void setCriterionChecked(Requirement &req, int index, bool done);
 
