@@ -12,8 +12,18 @@ namespace Daqster {
  *
  * `DONE` is the owner's verdict; no agent gives it. What an agent CAN do is
  * refuse to record it while something is missing, and say the whole list at
- * once: an unchecked acceptance criterion, no review record (or a record whose
- * last verdict does not accept), and code that is not in `develop` yet.
+ * once: an unchecked acceptance criterion, an unfinished (or unknown)
+ * dependency, no review record (or a record whose last verdict does not
+ * accept), and code that is not in `develop` yet.
+ *
+ * @par A dependency is finished or it is not
+ * REQ-SW-PL-110 puts the last rule that lived only in the widget's message back
+ * into this class. A dependency counts as finished when its status normalises
+ * to `DONE` **or** `IMPLEMENTED` (the code is on a branch — a real state, not
+ * "not started"), so the badge, the counter and the action read the same
+ * requirement the same way. The status goes through
+ * RequirementsValidator::normalizedStatus(), the one normaliser, so `DONE ✅`
+ * and `done` are not a life sentence.
  *
  * @par Two halves, because one of them is a process
  * The rule is one list, but it is filled in two steps. The file half
@@ -86,8 +96,11 @@ public:
      * @param req Requirement to evaluate (fields updated in place).
      * @param repoRoots Loaded requirement roots; each is a candidate repo for
      *        `plans/reviews/`.
+     * @param all Every loaded requirement — what `Зависи от:` is resolved
+     *        against (REQ-SW-PL-110).
      */
-    static void evaluateLocal(Requirement &req, const QVector<RequirementRoot> &repoRoots);
+    static void evaluateLocal(Requirement &req, const QVector<RequirementRoot> &repoRoots,
+                              const QVector<Requirement> &all);
 
     /**
      * @brief Records the `git` answer of `DoneGateCheck` in @p req.
@@ -98,8 +111,10 @@ public:
      *
      * @param req Requirement whose local half was already evaluated.
      * @param answer The answer for this requirement (matched by path list).
+     * @param all Every loaded requirement (the `Зависи от:` side of the rule).
      */
-    static void applyCodeAnswer(Requirement &req, const CodeAnswer &answer);
+    static void applyCodeAnswer(Requirement &req, const CodeAnswer &answer,
+                                const QVector<Requirement> &all);
 
     /**
      * @brief The answer a previously checked requirement carries, for a re-read.
@@ -123,22 +138,28 @@ public:
      * @brief One line per missing precondition; empty when nothing is missing.
      *
      * Each line names the thing and where to fix it: `AC2 не е отметнат`,
-     * `няма ревю запис`, `последната присъда е „ВЪРНАТО“`,
+     * `зависимостта X не е завършена (STATUS)`, `няма ревю запис`,
+     * `последната присъда е „ВЪРНАТО“`,
      * `кодът още не е в develop (на клона X е): <път>`, `DONE извън archive/`.
      * When the develop check could not run at all the line is
      * `не мога да проверя дали кодът е в develop: <причина>`, and while it is
      * still running the line says so — a refusal, not a pass.
      *
      * @param req An evaluated requirement.
-     * @return The list, in a stable order (criteria, review, code, zone).
+     * @param all Every loaded requirement (what `Зависи от:` is resolved
+     *        against).
+     * @return The list, in a stable order (criteria, dependencies, review,
+     *         code, zone).
      */
-    static QStringList missingPreconditions(const Requirement &req);
+    static QStringList missingPreconditions(const Requirement &req,
+                                            const QVector<Requirement> &all);
 
     /**
      * @brief The single decision: IMPLEMENTED and every precondition holds.
      * @param req An evaluated requirement.
+     * @param all Every loaded requirement (dependencies included).
      */
-    static bool isDoneCandidate(const Requirement &req);
+    static bool isDoneCandidate(const Requirement &req, const QVector<Requirement> &all);
 
     /**
      * @brief The review record that names @p id, resolved by content.
@@ -177,6 +198,9 @@ public:
 private:
     //!< The blocks missingPreconditions() concatenates, one per precondition.
     static QStringList criteriaGaps(const Requirement &req);
+    //!< `Зависи от:` targets that are missing or not finished (REQ-SW-PL-110).
+    static QStringList dependencyGaps(const Requirement &req,
+                                      const QVector<Requirement> &all);
     static QString reviewGapFor(const Requirement &req);
     static QString codeGapFor(const Requirement &req);
     static QString zoneGapFor(const Requirement &req);

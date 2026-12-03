@@ -376,6 +376,8 @@ private slots:
     void doneGateRefusesAndNamesEverythingMissing();
     void doneGateRefusesReturnedVerdict();
     void doneCandidateCounterAndBadge();
+    // REQ-SW-PL-110 Fix 3: the badge and the action read the dependency rule.
+    void doneCandidateCounterHonoursDependencies();
     void markDoneArchivesWithOneHistoryRow();
 };
 
@@ -1566,6 +1568,52 @@ void TestWidgets::doneCandidateCounterAndBadge()
     QCOMPARE(restore.write(before), qint64(before.size()));
     restore.close();
     QCOMPARE(readBytes(path), before);
+}
+
+void TestWidgets::doneCandidateCounterHonoursDependencies()
+{
+    // REQ-SW-PL-110 AC18: the badge/counter and the action are one rule. A
+    // requirement whose dependency is still ACTIVE is NOT a DONE candidate,
+    // and the action's message names the dependency — before this fix only the
+    // action knew, and the counter called the row ready.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QString path;
+    const QString root = makeDoneRoot(dir, QStringLiteral("x"),
+                                      QStringLiteral("ПРИЕТО"), true, &path);
+    QVERIFY(!root.isEmpty());
+
+    // The dependency exists and is not finished.
+    const QString activeDir =
+        QDir(root).filePath(QStringLiteral("DevelopmentProcess/requirements/active"));
+    QVERIFY(!writeRequirement(activeDir, QStringLiteral("REQ-SW-PL-906-other.md"),
+                              requirementMarkdown(QStringLiteral("REQ-SW-PL-906"),
+                                                  QStringLiteral("ACTIVE")))
+                 .isEmpty());
+
+    // The requirement cites it.
+    QString text = readAll(path);
+    text.replace(QStringLiteral("- **Зависи от:** —"),
+                 QStringLiteral("- **Зависи от:** REQ-SW-PL-906"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate));
+    QCOMPARE(file.write(text.toUtf8()), qint64(text.toUtf8().size()));
+    file.close();
+
+    RequirementsWidget widget;
+    widget.openDirectory(root);
+    QVERIFY2(waitForDoneGate(widget), "the develop check must answer");
+
+    QLabel *counter = widget.findChild<QLabel *>(QStringLiteral("doneCandidateCountLabel"));
+    QVERIFY(counter);
+    QCOMPARE(counter->text(), QStringLiteral("кандидати за DONE: 0"));
+
+    const QStringList missing = widget.doneGateMessage(QStringLiteral("REQ-SW-PL-907"));
+    QCOMPARE(missing.size(), 1);
+    QVERIFY2(missing.first().contains(QStringLiteral("REQ-SW-PL-906")),
+             qPrintable(missing.first()));
+    QVERIFY(!widget.markDone(QStringLiteral("REQ-SW-PL-907"),
+                             QStringLiteral("2026-11-22")));
 }
 
 void TestWidgets::markDoneArchivesWithOneHistoryRow()

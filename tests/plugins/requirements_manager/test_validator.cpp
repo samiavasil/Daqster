@@ -58,7 +58,8 @@ bool runGit(const QString &root, const QStringList &arguments)
 // A requirement that can be a DONE candidate, except for the one thing a test
 // changes: the AC state, the review record, or where the code lives.
 QString doneReadyMarkdown(const QString &id, const QString &status,
-                          const QString &checked, const QString &codePath)
+                          const QString &checked, const QString &codePath,
+                          const QString &dependencies = QStringLiteral("—"))
 {
     return QStringLiteral(
                "# %1: Fixture\n"
@@ -68,7 +69,7 @@ QString doneReadyMarkdown(const QString &id, const QString &status,
                "- **Отговорник (роля):** Implementation\n"
                "- **Дата:** 2026-11-22\n"
                "- **Родител:** —\n"
-               "- **Зависи от:** —\n"
+               "- **Зависи от:** %5\n"
                "- **Ревизия:** 2\n"
                "\n"
                "## Накратко\n"
@@ -82,7 +83,7 @@ QString doneReadyMarkdown(const QString &id, const QString &status,
                "## Проследимост\n"
                "\n"
                "- **Код:** `%4`\n")
-        .arg(id, status, checked, codePath);
+        .arg(id, status, checked, codePath, dependencies);
 }
 
 QString reviewMarkdown(const QString &id, const QString &verdict)
@@ -1085,9 +1086,10 @@ Requirement parsedFixture(const QString &root, const QString &id)
 // synchronous, the `develop` half arrives from a child process — a wait inside
 // the plugin is forbidden (check_no_event_loops.cmake). The test waits on its
 // own event loop, exactly the way the widget does.
-bool evaluateDoneGate(Requirement &req, const QVector<RequirementRoot> &roots)
+bool evaluateDoneGate(Requirement &req, const QVector<RequirementRoot> &roots,
+                      const QVector<Requirement> &all = {})
 {
-    DoneGate::evaluateLocal(req, roots);
+    DoneGate::evaluateLocal(req, roots, all);
     DoneGateCheck check;
     QSignalSpy done(&check, &DoneGateCheck::finished);
     check.start(roots, {req});
@@ -1097,7 +1099,7 @@ bool evaluateDoneGate(Requirement &req, const QVector<RequirementRoot> &roots)
     const auto it = answers.constFind(req.filePath);
     if (it == answers.constEnd())
         return false;
-    DoneGate::applyCodeAnswer(req, *it);
+    DoneGate::applyCodeAnswer(req, *it, all);
     return true;
 }
 
@@ -1136,8 +1138,8 @@ void TestValidator::doneGate_candidateWhenAllFourHold()
     QVERIFY(req.codeInDevelop);
     QVERIFY(req.missingDevelopPaths.isEmpty());
     QVERIFY(req.doneCandidate);
-    QVERIFY(DoneGate::isDoneCandidate(req));
-    QVERIFY(DoneGate::missingPreconditions(req).isEmpty());
+    QVERIFY(DoneGate::isDoneCandidate(req, {}));
+    QVERIFY(DoneGate::missingPreconditions(req, {}).isEmpty());
 }
 
 void TestValidator::doneGate_notCandidateWhenCriterionOpen()
@@ -1164,7 +1166,7 @@ void TestValidator::doneGate_notCandidateWhenCriterionOpen()
 
     QVERIFY(!req.allCriteriaDone);
     QVERIFY(!req.doneCandidate);
-    const QStringList missing = DoneGate::missingPreconditions(req);
+    const QStringList missing = DoneGate::missingPreconditions(req, {});
     QCOMPARE(missing.size(), 1);
     QVERIFY2(missing.first().contains(QStringLiteral("AC1")), qPrintable(missing.first()));
 }
@@ -1191,7 +1193,7 @@ void TestValidator::doneGate_notCandidateWhenNoReviewRecord()
     QVERIFY(req.reviewRecord.isEmpty());
     QVERIFY(!req.acceptingReview);
     QVERIFY(!req.doneCandidate);
-    const QStringList missing = DoneGate::missingPreconditions(req);
+    const QStringList missing = DoneGate::missingPreconditions(req, {});
     QCOMPARE(missing.size(), 1);
     QVERIFY2(missing.first().contains(QStringLiteral("ревю запис")), qPrintable(missing.first()));
 }
@@ -1223,7 +1225,7 @@ void TestValidator::doneGate_notCandidateWhenVerdictReturned()
     QVERIFY(!req.acceptingReview);
     QCOMPARE(req.reviewVerdict, QStringLiteral("ВЪРНАТО"));
     QVERIFY(!req.doneCandidate);
-    const QStringList missing = DoneGate::missingPreconditions(req);
+    const QStringList missing = DoneGate::missingPreconditions(req, {});
     QCOMPARE(missing.size(), 1);
     QVERIFY2(missing.first().contains(QStringLiteral("не е приемане")),
              qPrintable(missing.first()));
@@ -1254,7 +1256,7 @@ void TestValidator::doneGate_notCandidateWhenCodeOnlyOnBranch()
     QCOMPARE(req.missingDevelopPaths, QStringList{QStringLiteral("plugins/later.h")});
     QCOMPARE(req.codeBranch, QStringLiteral("feat/x"));
     QVERIFY(!req.doneCandidate);
-    const QStringList missing = DoneGate::missingPreconditions(req);
+    const QStringList missing = DoneGate::missingPreconditions(req, {});
     QCOMPARE(missing.size(), 1);
     QVERIFY2(missing.first().contains(QStringLiteral("още не е в")) && missing.first().contains(QStringLiteral("feat/x")),
              qPrintable(missing.first()));
@@ -1294,7 +1296,7 @@ void TestValidator::doneGate_refusesWhenNoDevelopBranch()
              qPrintable(req.codeCheckError));
     QVERIFY(req.missingDevelopPaths.isEmpty());   // nothing was found missing: nothing was asked
     QVERIFY(!req.doneCandidate);
-    const QStringList missing = DoneGate::missingPreconditions(req);
+    const QStringList missing = DoneGate::missingPreconditions(req, {});
     QCOMPARE(missing.size(), 1);
     QVERIFY2(missing.first().startsWith(
                  QStringLiteral("не мога да проверя дали кодът е в develop: ")),
@@ -1365,7 +1367,7 @@ void TestValidator::doneGate_doneOutsideArchiveReported()
              "the develop check must answer");
 
     QVERIFY(!req.doneCandidate);   // only IMPLEMENTED is a candidate
-    const QStringList missing = DoneGate::missingPreconditions(req);
+    const QStringList missing = DoneGate::missingPreconditions(req, {});
     QCOMPARE(missing.size(), 1);
     QVERIFY2(missing.first().contains(QStringLiteral("archive")), qPrintable(missing.first()));
 }
@@ -1413,8 +1415,190 @@ void TestValidator::doneGate_openCheckboxOutsideAc_isNotAGap()
     QVERIFY2(evaluateDoneGate(req, {RequirementRoot{root}}),
              "the develop check must answer");
     QVERIFY(req.doneCandidate);
-    QVERIFY2(DoneGate::missingPreconditions(req).isEmpty(),
-             qPrintable(DoneGate::missingPreconditions(req).join(QStringLiteral(" | "))));
+    QVERIFY2(DoneGate::missingPreconditions(req, {}).isEmpty(),
+             qPrintable(DoneGate::missingPreconditions(req, {}).join(QStringLiteral(" | "))));
+}
+
+void TestValidator::doneGate_dependencyNotDone_blocks()
+{
+    // REQ-SW-PL-110 AC13: an unfinished dependency is a gap of the SAME list,
+    // named by ID — the action and the badge read one rule.
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString root = temp.path();
+    const QString depId = QStringLiteral("REQ-SW-PL-906");
+    QVERIFY2(makeRepo(root,
+                      {{QString::fromUtf8(kReqPath),
+                        doneReadyMarkdown(QStringLiteral("REQ-SW-PL-107"),
+                                          QStringLiteral("IMPLEMENTED"),
+                                          QStringLiteral("x"),
+                                          QStringLiteral("plugins/later.h"), depId)},
+                       {QStringLiteral("DevelopmentProcess/requirements/active/"
+                                       "REQ-SW-PL-906-other.md"),
+                        doneReadyMarkdown(depId, QStringLiteral("ACTIVE"),
+                                          QStringLiteral("x"), QStringLiteral("—"))},
+                       {QStringLiteral("plugins/later.h"), QStringLiteral("// code\n")},
+                       {QString::fromUtf8(kReviewPath),
+                        reviewMarkdown(QStringLiteral("REQ-SW-PL-107"),
+                                       QStringLiteral("ПРИЕТО"))}},
+                      {}),
+             "git fixture");
+
+    const QVector<Requirement> all = RequirementsParser::parseDirectory(root);
+    Requirement req = parsedFixture(root, QStringLiteral("REQ-SW-PL-107"));
+    QVERIFY2(evaluateDoneGate(req, {RequirementRoot{root}}, all),
+             "the develop check must answer");
+
+    QVERIFY(!req.doneCandidate);
+    const QStringList missing = DoneGate::missingPreconditions(req, all);
+    QCOMPARE(missing.size(), 1);
+    QVERIFY2(missing.first().contains(depId), qPrintable(missing.first()));
+    QVERIFY2(missing.first().contains(QStringLiteral("не е DONE")),
+             qPrintable(missing.first()));
+}
+
+void TestValidator::doneGate_dependencyDone_silent()
+{
+    // REQ-SW-PL-110 AC14: DONE is a finished dependency; nothing is reported.
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString root = temp.path();
+    const QString depId = QStringLiteral("REQ-SW-PL-906");
+    QVERIFY2(makeRepo(root,
+                      {{QString::fromUtf8(kReqPath),
+                        doneReadyMarkdown(QStringLiteral("REQ-SW-PL-107"),
+                                          QStringLiteral("IMPLEMENTED"),
+                                          QStringLiteral("x"),
+                                          QStringLiteral("plugins/later.h"), depId)},
+                       {QStringLiteral("DevelopmentProcess/requirements/active/"
+                                       "REQ-SW-PL-906-other.md"),
+                        doneReadyMarkdown(depId, QStringLiteral("DONE"),
+                                          QStringLiteral("x"), QStringLiteral("—"))},
+                       {QStringLiteral("plugins/later.h"), QStringLiteral("// code\n")},
+                       {QString::fromUtf8(kReviewPath),
+                        reviewMarkdown(QStringLiteral("REQ-SW-PL-107"),
+                                       QStringLiteral("ПРИЕТО"))}},
+                      {}),
+             "git fixture");
+
+    const QVector<Requirement> all = RequirementsParser::parseDirectory(root);
+    Requirement req = parsedFixture(root, QStringLiteral("REQ-SW-PL-107"));
+    QVERIFY2(evaluateDoneGate(req, {RequirementRoot{root}}, all),
+             "the develop check must answer");
+
+    QVERIFY2(DoneGate::missingPreconditions(req, all).isEmpty(),
+             qPrintable(DoneGate::missingPreconditions(req, all).join(QStringLiteral(" | "))));
+    QVERIFY(req.doneCandidate);
+}
+
+void TestValidator::doneGate_dependencyImplemented_silent()
+{
+    // REQ-SW-PL-110 AC14/AC16: IMPLEMENTED (code on a branch) is finished too.
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString root = temp.path();
+    const QString depId = QStringLiteral("REQ-SW-PL-906");
+    QVERIFY2(makeRepo(root,
+                      {{QString::fromUtf8(kReqPath),
+                        doneReadyMarkdown(QStringLiteral("REQ-SW-PL-107"),
+                                          QStringLiteral("IMPLEMENTED"),
+                                          QStringLiteral("x"),
+                                          QStringLiteral("plugins/later.h"), depId)},
+                       {QStringLiteral("DevelopmentProcess/requirements/active/"
+                                       "REQ-SW-PL-906-other.md"),
+                        doneReadyMarkdown(depId, QStringLiteral("IMPLEMENTED"),
+                                          QStringLiteral("x"), QStringLiteral("—"))},
+                       {QStringLiteral("plugins/later.h"), QStringLiteral("// code\n")},
+                       {QString::fromUtf8(kReviewPath),
+                        reviewMarkdown(QStringLiteral("REQ-SW-PL-107"),
+                                       QStringLiteral("ПРИЕТО"))}},
+                      {}),
+             "git fixture");
+
+    const QVector<Requirement> all = RequirementsParser::parseDirectory(root);
+    Requirement req = parsedFixture(root, QStringLiteral("REQ-SW-PL-107"));
+    QVERIFY2(evaluateDoneGate(req, {RequirementRoot{root}}, all),
+             "the develop check must answer");
+
+    QVERIFY2(DoneGate::missingPreconditions(req, all).isEmpty(),
+             qPrintable(DoneGate::missingPreconditions(req, all).join(QStringLiteral(" | "))));
+    QVERIFY(req.doneCandidate);
+}
+
+void TestValidator::doneGate_dependencyMissing_blocks()
+{
+    // REQ-SW-PL-110 AC15: a dependency that is not in the tree blocks and is
+    // named by its ID — silence here would read as "nothing to wait for".
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString root = temp.path();
+    QVERIFY2(makeRepo(root,
+                      {{QString::fromUtf8(kReqPath),
+                        doneReadyMarkdown(QStringLiteral("REQ-SW-PL-107"),
+                                          QStringLiteral("IMPLEMENTED"),
+                                          QStringLiteral("x"),
+                                          QStringLiteral("plugins/later.h"),
+                                          QStringLiteral("REQ-SW-PL-999"))},
+                       {QStringLiteral("plugins/later.h"), QStringLiteral("// code\n")},
+                       {QString::fromUtf8(kReviewPath),
+                        reviewMarkdown(QStringLiteral("REQ-SW-PL-107"),
+                                       QStringLiteral("ПРИЕТО"))}},
+                      {}),
+             "git fixture");
+
+    const QVector<Requirement> all = RequirementsParser::parseDirectory(root);
+    Requirement req = parsedFixture(root, QStringLiteral("REQ-SW-PL-107"));
+    QVERIFY2(evaluateDoneGate(req, {RequirementRoot{root}}, all),
+             "the develop check must answer");
+
+    QVERIFY(!req.doneCandidate);
+    const QStringList missing = DoneGate::missingPreconditions(req, all);
+    QCOMPARE(missing.size(), 1);
+    QVERIFY2(missing.first().contains(QStringLiteral("REQ-SW-PL-999")),
+             qPrintable(missing.first()));
+    QVERIFY2(missing.first().contains(QStringLiteral("липсва")), qPrintable(missing.first()));
+}
+
+void TestValidator::doneGate_dependencyStatusSuffix_normalized()
+{
+    // REQ-SW-PL-110 AC17: "DONE ✅" and "done" are the same state as "DONE" —
+    // the status goes through the one normaliser, so a decoration or a case
+    // cannot block the dependent requirement forever.
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString root = temp.path();
+    QVERIFY2(makeRepo(root,
+                      {{QString::fromUtf8(kReqPath),
+                        doneReadyMarkdown(QStringLiteral("REQ-SW-PL-107"),
+                                          QStringLiteral("IMPLEMENTED"),
+                                          QStringLiteral("x"),
+                                          QStringLiteral("plugins/later.h"),
+                                          QStringLiteral("REQ-SW-PL-916, REQ-SW-PL-917"))},
+                       {QStringLiteral("DevelopmentProcess/requirements/active/"
+                                       "REQ-SW-PL-916-other.md"),
+                        doneReadyMarkdown(QStringLiteral("REQ-SW-PL-916"),
+                                          QStringLiteral("DONE ✅"),
+                                          QStringLiteral("x"), QStringLiteral("—"))},
+                       {QStringLiteral("DevelopmentProcess/requirements/active/"
+                                       "REQ-SW-PL-917-other.md"),
+                        doneReadyMarkdown(QStringLiteral("REQ-SW-PL-917"),
+                                          QStringLiteral("done"),
+                                          QStringLiteral("x"), QStringLiteral("—"))},
+                       {QStringLiteral("plugins/later.h"), QStringLiteral("// code\n")},
+                       {QString::fromUtf8(kReviewPath),
+                        reviewMarkdown(QStringLiteral("REQ-SW-PL-107"),
+                                       QStringLiteral("ПРИЕТО"))}},
+                      {}),
+             "git fixture");
+
+    const QVector<Requirement> all = RequirementsParser::parseDirectory(root);
+    Requirement req = parsedFixture(root, QStringLiteral("REQ-SW-PL-107"));
+    QVERIFY2(evaluateDoneGate(req, {RequirementRoot{root}}, all),
+             "the develop check must answer");
+
+    QVERIFY2(DoneGate::missingPreconditions(req, all).isEmpty(),
+             qPrintable(DoneGate::missingPreconditions(req, all).join(QStringLiteral(" | "))));
+    QVERIFY(req.doneCandidate);
 }
 
 void TestValidator::revisionAboveApproved_error()

@@ -259,8 +259,6 @@ private:
     void rebuildWatchedPaths();
     //!< Reports a requirement whose file no longer exists by its H1 (AC7).
     void missingFile(const QString &id);
-    //!< Unfinished "Зависи от:" targets for the file (kept in the gate's list).
-    QStringList dependencyBlockers(const QString &filePath) const;
     //!< Builds the read-only "Идеи" tab (REQ-SW-PL-095).
     QWidget *createIdeasPanel();
     //!< Re-reads the idea register and hides the tab when it is empty.

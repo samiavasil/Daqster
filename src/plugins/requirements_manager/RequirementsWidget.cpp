@@ -466,7 +466,7 @@ void RequirementsWidget::reload()
     // check_no_event_loops.cmake), so it starts asynchronously and the rows are
     // patched in place when it answers (onDoneGateAnswers()).
     for (Requirement &req : m_requirements)
-        DoneGate::evaluateLocal(req, roots);
+        DoneGate::evaluateLocal(req, roots, m_requirements);
     startDoneGateCheck(roots);
 
     // Идеите се четат веднъж на зареждане (REQ-SW-PL-098): колоната
@@ -576,7 +576,8 @@ void RequirementsWidget::updateDoneCandidateCounter()
     m_doneCandidateLabel->setText(tr("кандидати за DONE: %1").arg(candidates.size()));
     m_doneCandidateLabel->setToolTip(
         candidates.isEmpty()
-            ? tr("Няма изискване с всички AC, приемащо ревю и код в develop.")
+            ? tr("Няма изискване с всички AC, завършени зависимости, "
+                 "приемащо ревю и код в develop.")
             : tr("Чакат само твоята присъда: %1").arg(candidates.join(QStringLiteral(", "))));
 }
 
@@ -602,7 +603,7 @@ void RequirementsWidget::onDoneGateAnswers()
     for (Requirement &req : m_requirements) {
         const auto it = answers.constFind(req.filePath);
         if (it != answers.constEnd())
-            DoneGate::applyCodeAnswer(req, *it);
+            DoneGate::applyCodeAnswer(req, *it, m_requirements);
     }
 
     // Patch the badge in place instead of rebuilding the tree: the answer
@@ -831,12 +832,12 @@ QStringList RequirementsWidget::doneGateMessage(QString id) const
         // IMPLEMENTED yet: the check ran for every cited path of the tree, so
         // the answer is already here and no git call happens on this thread.
         const Requirement req = evaluateCandidate(candidate);
-        missing = DoneGate::missingPreconditions(req);
+        // Dependencies are part of the SAME list (REQ-SW-PL-110): the rule
+        // lives in DoneGate, so this message, the badge and the counter cannot
+        // disagree about what "finished" means.
+        missing = DoneGate::missingPreconditions(req, m_requirements);
         break;
     }
-    // The pre-existing rule, kept in the same list so the owner still sees ONE
-    // message: a requirement does not close before what it depends on.
-    missing.append(dependencyBlockers(filePath));
     return missing;
 }
 
@@ -847,34 +848,9 @@ Requirement RequirementsWidget::evaluateCandidate(const Requirement &candidate) 
     // since the load); the git half is the answer of the last asynchronous
     // check. applyCodeAnswer() ignores an answer about other paths, so a file
     // that changed its citations stays pending rather than passing.
-    DoneGate::evaluateLocal(req, repoRoots());
-    DoneGate::applyCodeAnswer(req, DoneGate::codeAnswerOf(candidate));
+    DoneGate::evaluateLocal(req, repoRoots(), m_requirements);
+    DoneGate::applyCodeAnswer(req, DoneGate::codeAnswerOf(candidate), m_requirements);
     return req;
-}
-
-QStringList RequirementsWidget::dependencyBlockers(const QString &filePath) const
-{
-    QStringList unfinished;
-    for (const Requirement &req : m_requirements) {
-        if (req.filePath != filePath)
-            continue;
-        for (const QString &dep : req.dependencies) {
-            const Requirement *target = nullptr;
-            for (const Requirement &candidate : m_requirements) {
-                if (candidate.id == dep) {
-                    target = &candidate;
-                    break;
-                }
-            }
-            if (!target)
-                unfinished.append(QStringLiteral("зависимостта %1 липсва").arg(dep));
-            else if (target->status != QStringLiteral("DONE"))
-                unfinished.append(QStringLiteral("зависимостта %1 не е DONE (%2)")
-                                      .arg(dep, target->status));
-        }
-        break;
-    }
-    return unfinished;
 }
 
 bool RequirementsWidget::markDone(QString id, const QString &date)
