@@ -1639,11 +1639,20 @@ bool RequirementsParser::parseFile(const QFileInfo &fileInfo, const QString &sec
                 continue;
         }
 
-        const QRegularExpressionMatch criterionMatch = criterionRe.match(line);
-        if (criterionMatch.hasMatch()) {
-            out.acceptanceCriteria.append(criterionMatch.captured(2).trimmed());
-            out.criteriaDone.append(criterionMatch.captured(1).toLower() == QStringLiteral("x"));
-            continue;
+        // A criterion is a criterion only INSIDE the criteria section
+        // (REQ-SW-PL-110): a `- [ ]` list under "Технически детайли" is a
+        // to-do list, not a promise, and counting it inflated "AC x/y" and
+        // blocked DONE for a list nobody signed. Outside the section the line
+        // falls through to the description and stays readable prose. The
+        // heading and table dialects are already scoped below by `inCriteria`.
+        if (inCriteria) {
+            const QRegularExpressionMatch criterionMatch = criterionRe.match(line);
+            if (criterionMatch.hasMatch()) {
+                out.acceptanceCriteria.append(criterionMatch.captured(2).trimmed());
+                out.criteriaDone.append(criterionMatch.captured(1).toLower()
+                                        == QStringLiteral("x"));
+                continue;
+            }
         }
 
         // Numbered entries and table rows only count inside the criteria

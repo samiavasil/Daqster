@@ -58,6 +58,8 @@ private slots:
     void doneGate_refusesWhenNoDevelopBranch();
     void doneGate_publicPathResolvedByPublicDevelop();
     void doneGate_doneOutsideArchiveReported();
+    // REQ-SW-PL-110 Fix 2: a `- [ ]` outside the criteria section is prose.
+    void doneGate_openCheckboxOutsideAc_isNotAGap();
     // REQ-SW-PL-106: ревизия, по-голяма от одобрената.
     void revisionAboveApproved_error();
     void revisionWithoutNumber_legacySilent();

@@ -1,8 +1,10 @@
 #include <QtTest>
 #include <QTemporaryDir>
+#include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QFileInfo>
 #include <QHash>
 #include <QTextStream>
 
@@ -148,6 +150,27 @@ const Requirement *findRequirement(const QVector<Requirement> &requirements,
             return &req;
     }
     return nullptr;
+}
+
+// The private repo carries the real requirements tree (REQ-SW-* live there);
+// it is a sibling of this checkout. Empty = the tree cannot be reached, and a
+// test that reads it must SKIP rather than pass on something it did not read.
+QString privateRepoRoot()
+{
+    QStringList candidates;
+    const QString fromEnv = qEnvironmentVariable("DAQSTER_PRIVATE_REPO");
+    if (!fromEnv.isEmpty())
+        candidates << fromEnv;
+    const QDir appDir(QCoreApplication::applicationDirPath());
+    candidates << appDir.filePath(QStringLiteral("../../../DaqsterAiStudio"))
+               << appDir.filePath(QStringLiteral("../../DaqsterAiStudio"))
+               << QDir::current().filePath(QStringLiteral("../DaqsterAiStudio"));
+    for (const QString &candidate : candidates) {
+        if (QFileInfo::exists(QDir(candidate).filePath(
+                QStringLiteral("DevelopmentProcess/requirements"))))
+            return QDir(candidate).absolutePath();
+    }
+    return QString();
 }
 
 // Minimal Requirement record for the phaseStatus() unit tests: only the three
@@ -2061,6 +2084,53 @@ void TestParser::createdAliasDoesNotRewriteTheRealTree()
             ++rewritten;
     }
     QCOMPARE(rewritten, 0);
+}
+
+void TestParser::checkboxOutsideCriteriaSection_isProse()
+{
+    // REQ-SW-PL-110 Fix 2: a `- [ ]` bullet is a criterion only inside the
+    // criteria section. Under "Технически детайли" it is a to-do list, and
+    // counting it inflated "AC x/y" and blocked DONE for a list nobody signed.
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString activeDir = QDir(temp.path())
+                                  .filePath(QStringLiteral("DevelopmentProcess/requirements/active"));
+
+    writeFixture(activeDir, QStringLiteral("REQ-SW-PL-910-outside.md"),
+                 QStringLiteral(
+                     "# REQ-SW-PL-910: Критерии и списък\n\n"
+                     "- **Статус:** ACTIVE\n\n"
+                     "## Накратко\n\nОписание.\n\n"
+                     "## Как ще разберем, че работи\n\n"
+                     "- [ ] 1. Първи критерий.\n"
+                     "- [x] 2. Втори критерий.\n\n"
+                     "## Технически детайли\n\n"
+                     "- [ ] остава да се направи нещо\n"
+                     "- [ ] и още нещо\n"));
+
+    const QVector<Requirement> requirements = RequirementsParser::parseDirectory(temp.path());
+    const Requirement *req = findRequirement(requirements, QStringLiteral("REQ-SW-PL-910"));
+    QVERIFY2(req, "REQ-SW-PL-910 should be parsed");
+    QCOMPARE(req->acceptanceCriteria.size(), 2);
+    QCOMPARE(req->criteriaDone.size(), 2);
+    QVERIFY(!req->criteriaDone.at(0));
+    QVERIFY(req->criteriaDone.at(1));
+}
+
+void TestParser::parseDirectory_realTree_pl089HasTenCriteria()
+{
+    // REQ-SW-PL-110 AC10: on the real tree REQ-SW-PL-089 carries TEN criteria,
+    // not sixteen — the six checkboxes under "Фаза 0.5" are a plan, not the
+    // contract. The file itself is NOT edited; the parser stops counting.
+    const QString root = privateRepoRoot();
+    if (root.isEmpty())
+        QSKIP("личното repo не е достъпно — реалното дърво не може да се провери");
+
+    const QVector<Requirement> requirements = RequirementsParser::parseDirectory(root);
+    const Requirement *req = findRequirement(requirements, QStringLiteral("REQ-SW-PL-089"));
+    QVERIFY2(req, "REQ-SW-PL-089 трябва да е в реалното дърво (active/ или archive/)");
+    QCOMPARE(req->acceptanceCriteria.size(), 10);
+    QCOMPARE(req->criteriaDone.size(), 10);
 }
 
 // No QTEST_GUILESS_MAIN here: the three test classes share one binary whose

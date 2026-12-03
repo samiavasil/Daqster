@@ -16,6 +16,10 @@ private slots:
     void parseDirectory_descriptionDialects();
     void parseDirectory_criteriaDialects();
     void parseDirectory_criteriaHeadingBulgarian();
+    // REQ-SW-PL-110: a criterion lives in the criteria section, and a file the
+    // walk could not read is reported instead of disappearing.
+    void checkboxOutsideCriteriaSection_isProse();
+    void parseDirectory_realTree_pl089HasTenCriteria();
     void parseDirectory_nestedSubdirSection();
     void parseDirectory_traceabilityFields();
     void parseReferences_annotationWithComma();

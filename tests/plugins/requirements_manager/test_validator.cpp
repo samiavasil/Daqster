@@ -1370,6 +1370,53 @@ void TestValidator::doneGate_doneOutsideArchiveReported()
     QVERIFY2(missing.first().contains(QStringLiteral("archive")), qPrintable(missing.first()));
 }
 
+void TestValidator::doneGate_openCheckboxOutsideAc_isNotAGap()
+{
+    // REQ-SW-PL-110 AC8: every AC is checked, and a `- [ ]` list under
+    // "Технически детайли" is a plan, not a promise. Before the parser scoped
+    // checkboxes to the criteria section, this requirement showed a missing
+    // criterion at the DONE gate for a list nobody signed.
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString root = temp.path();
+    const QString markdown = QStringLiteral(
+        "# REQ-SW-PL-107: Fixture\n"
+        "\n"
+        "- **Статус:** IMPLEMENTED\n"
+        "- **Приоритет:** High\n"
+        "- **Отговорник (роля):** Implementation\n"
+        "- **Дата:** 2026-11-22\n"
+        "- **Родител:** —\n"
+        "- **Зависи от:** —\n"
+        "- **Ревизия:** 2\n"
+        "\n"
+        "## Накратко\n\nФикстура.\n\n"
+        "## Как ще разберем, че работи\n\n"
+        "- [x] AC1 — първи критерий\n\n"
+        "## Технически детайли\n\n"
+        "- [ ] остава да се направи нещо\n"
+        "- [ ] и още нещо\n\n"
+        "## Проследимост\n\n"
+        "- **Код:** `plugins/later.h`\n");
+    QVERIFY2(makeRepo(root,
+                      {{QString::fromUtf8(kReqPath), markdown},
+                       {QStringLiteral("plugins/later.h"), QStringLiteral("// code\n")},
+                       {QString::fromUtf8(kReviewPath),
+                        reviewMarkdown(QStringLiteral("REQ-SW-PL-107"),
+                                       QStringLiteral("ПРИЕТО"))}},
+                      {}),
+             "git fixture");
+
+    Requirement req = parsedFixture(root, QStringLiteral("REQ-SW-PL-107"));
+    QCOMPARE(req.acceptanceCriteria.size(), 1);
+    QVERIFY(req.allCriteriaDone);
+    QVERIFY2(evaluateDoneGate(req, {RequirementRoot{root}}),
+             "the develop check must answer");
+    QVERIFY(req.doneCandidate);
+    QVERIFY2(DoneGate::missingPreconditions(req).isEmpty(),
+             qPrintable(DoneGate::missingPreconditions(req).join(QStringLiteral(" | "))));
+}
+
 void TestValidator::revisionAboveApproved_error()
 {
     // REQ-SW-PL-109 AC4: the gate judges the CONTRACT, not the number. A legacy
