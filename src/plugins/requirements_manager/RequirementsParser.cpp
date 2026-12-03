@@ -1042,7 +1042,11 @@ void RequirementsParser::setCriterionChecked(Requirement &req, int index, bool d
         return;
 
     QStringList lines = req.rawContent.split(QStringLiteral("\n"));
-    const QString marker = QStringLiteral("- [");
+    // The same shape the parser counts (criterionRe in parseFile): a leading
+    // indent and spaces around the dash are part of the dialect, so a bullet
+    // written that way must not be missed here (REQ-SW-PL-111 R1-4).
+    static const QRegularExpression checkboxLine(
+        QStringLiteral("^\\s*-\\s*\\[([ xX])\\]\\s*(.*)$"));
     static const QRegularExpression numberedLine(QStringLiteral("^\\s*\\d+\\.\\s+"));
 
     // The list the manager draws is acceptanceCriteria, which comes from FOUR
@@ -1066,7 +1070,7 @@ void RequirementsParser::setCriterionChecked(Requirement &req, int index, bool d
         const bool isHeading =
             trimmed.startsWith(QStringLiteral("### "))
             && appendCriterionHeading(line, probe);
-        const bool isCheckbox = !isHeading && line.startsWith(marker);
+        const bool isCheckbox = !isHeading && checkboxLine.match(line).hasMatch();
         const bool isNumberedOrTable =
             !isHeading && !isCheckbox && appendCriterionLine(line, probe);
         if (!isHeading && !isCheckbox && !isNumberedOrTable)

@@ -2301,5 +2301,63 @@ void TestParser::tickNumberedCriterion_becomesCheckboxWithNumber()
     QCOMPARE(found->criteriaDone.count(true), 0);
 }
 
+void TestParser::tickMixedCriterionForms_hitsTheRightLine()
+{
+    // REQ-SW-PL-111 R1-2 (the R1-8 scenario): a heading, a table row and a
+    // bullet come BEFORE the numbered criterion. The tick must land on the
+    // numbered line, not on the index-th `- [` line.
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString activeDir = QDir(temp.path())
+                                  .filePath(QStringLiteral("DevelopmentProcess/requirements/active"));
+    const QString path = writeFixture(
+        activeDir, QStringLiteral("REQ-SW-PL-912-mixed.md"),
+        QStringLiteral(
+            "# REQ-SW-PL-912: Mixed criteria\n\n"
+            "- **Статус:** ACTIVE\n\n"
+            "## Накратко\n\nФикстура.\n\n"
+            "## Как ще разберем, че работи\n\n"
+            "### [ ] AC1 — Заглавен критерий\n\n"
+            "| 2 | Табличен критерий | ☐ |\n"
+            "|---|---|---|\n\n"
+            "- [ ] Точков критерий\n\n"
+            "1. Номериран критерий.\n"));
+    QVERIFY(!path.isEmpty());
+
+    QVector<Requirement> parsed = RequirementsParser::parseDirectory(temp.path());
+    const Requirement *found = findRequirement(parsed, QStringLiteral("REQ-SW-PL-912"));
+    QVERIFY2(found, "the mixed fixture must parse");
+    QCOMPARE(found->acceptanceCriteria.size(), 4);
+
+    // Index 3 is the numbered line: heading, table and bullet come first.
+    Requirement req = *found;
+    RequirementsParser::setCriterionChecked(req, 3, true);
+    QVERIFY2(req.rawContent.contains(QStringLiteral("- [x] 1. Номериран критерий.")),
+             qPrintable(req.rawContent));
+    QVERIFY2(req.rawContent.contains(QStringLiteral("### [ ] AC1 — Заглавен критерий")),
+             "the heading must not be rewritten");
+    QVERIFY2(req.rawContent.contains(QStringLiteral("| 2 | Табличен критерий | ☐ |")),
+             "the table row must not be rewritten");
+    QVERIFY2(req.rawContent.contains(QStringLiteral("- [ ] Точков критерий")),
+             "the bullet before it must not be rewritten");
+    QVERIFY(RequirementsParser::writeRequirement(req));
+
+    parsed = RequirementsParser::parseDirectory(temp.path());
+    found = findRequirement(parsed, QStringLiteral("REQ-SW-PL-912"));
+    QVERIFY(found);
+    QCOMPARE(found->criteriaDone.size(), 4);
+    QVERIFY(!found->criteriaDone.at(0));
+    QVERIFY(!found->criteriaDone.at(1));
+    QVERIFY(!found->criteriaDone.at(2));
+    QVERIFY(found->criteriaDone.at(3));
+    QCOMPARE(found->acceptanceCriteria.at(3), QStringLiteral("1. Номериран критерий."));
+
+    // …and the bullet still ticks through the same path (no regression).
+    req = *found;
+    RequirementsParser::setCriterionChecked(req, 2, true);
+    QVERIFY2(req.rawContent.contains(QStringLiteral("- [x] Точков критерий")),
+             qPrintable(req.rawContent));
+}
+
 // No QTEST_GUILESS_MAIN here: the three test classes share one binary whose
 // main lives in test_main.cpp.
