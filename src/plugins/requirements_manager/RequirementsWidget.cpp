@@ -112,6 +112,7 @@ RequirementsWidget::RequirementsWidget(QWidget *parent)
                                                | Qt::LinksAccessibleByKeyboard);
     m_validationLabel->setVisible(false);
     m_rootStatusLabel = new QLabel(this);
+    m_rootStatusLabel->setObjectName(QStringLiteral("rootStatusLabel"));
 
     m_editAction = new QAction(tr("Edit"), this);
     m_editAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+E")));
@@ -457,7 +458,8 @@ void RequirementsWidget::reload()
     QVector<RequirementRoot> roots;
     for (const QString &root : m_roots)
         roots.append(RequirementRoot{root});
-    m_requirements = RequirementsParser::parseDirectories(roots);
+    m_skippedFiles.clear();
+    m_requirements = RequirementsParser::parseDirectories(roots, &m_skippedFiles);
 
     // The DONE gate (REQ-SW-PL-107) has TWO halves. The file half — the review
     // record and the criteria — is answered here, once per load, because it is
@@ -497,10 +499,35 @@ void RequirementsWidget::reload()
     // The promotion rules (REQ-SW-PL-098) are the SAME three the private guard
     // enforces; they are part of the report so nobody has to run a script.
     m_validationIssues += RequirementsValidator::validateIdeaLinks(m_requirements, m_ideas);
+    // A file the walk could not read is an ISSUE, not silence (REQ-SW-PL-110):
+    // the same list the warning bar opens, with no ID (there is none to click).
+    for (const SkippedFile &entry : m_skippedFiles) {
+        RequirementsValidator::Issue issue;
+        issue.field = QStringLiteral("file");
+        issue.message = tr("пропуснат файл: %1 — %2").arg(entry.path, entry.reason);
+        issue.severity = RequirementsValidator::Severity::Warning;
+        issue.filePath = entry.path;
+        m_validationIssues.append(issue);
+        qCWarning(lcFramework) << "RequirementsManager: пропуснат файл"
+                               << entry.path << "—" << entry.reason;
+    }
+    // "Файлове" counts what is on disk among the candidates (loaded + skipped);
+    // the skipped number is never folded into the loaded one, so a file that
+    // stops parsing shows up as a delta in exactly one place.
     m_rootStatusLabel->setText(
-        tr("Roots loaded: %1  |  Requirements: %2")
-            .arg(m_roots.size())
-            .arg(m_requirements.size()));
+        tr("Файлове: %1 · пропуснати: %2")
+            .arg(m_requirements.size() + m_skippedFiles.size())
+            .arg(m_skippedFiles.size()));
+    if (m_skippedFiles.isEmpty()) {
+        m_rootStatusLabel->setToolTip(
+            tr("Всички файлове с име на изискване са прочетени (%1 корена).")
+                .arg(m_roots.size()));
+    } else {
+        QStringList lines;
+        for (const SkippedFile &entry : m_skippedFiles)
+            lines.append(QStringLiteral("%1 — %2").arg(entry.path, entry.reason));
+        m_rootStatusLabel->setToolTip(lines.join(QStringLiteral("\n")));
+    }
 
     // Recomputed on every reload (REQ-SW-PL-099): a draft is visible without
     // opening a single file. Since REQ-SW-PL-100 it also says how long the

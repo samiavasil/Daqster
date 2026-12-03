@@ -378,6 +378,8 @@ private slots:
     void doneCandidateCounterAndBadge();
     // REQ-SW-PL-110 Fix 3: the badge and the action read the dependency rule.
     void doneCandidateCounterHonoursDependencies();
+    // REQ-SW-PL-110 Fix 1: a candidate file that cannot be read is shown.
+    void skippedFilesShownInRootStatus();
     void markDoneArchivesWithOneHistoryRow();
 };
 
@@ -1568,6 +1570,33 @@ void TestWidgets::doneCandidateCounterAndBadge()
     QCOMPARE(restore.write(before), qint64(before.size()));
     restore.close();
     QCOMPARE(readBytes(path), before);
+}
+
+void TestWidgets::skippedFilesShownInRootStatus()
+{
+    // REQ-SW-PL-110 AC4: the count says how many files were read and how many
+    // were skipped, and the tooltip names each skipped file with its reason —
+    // the window no longer loses a file in silence.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString root = makeRequirementsRoot(dir);
+    const QString activeDir =
+        QDir(root).filePath(QStringLiteral("DevelopmentProcess/requirements/active"));
+    QVERIFY(!writeRequirement(activeDir, QStringLiteral("REQ-SW-PL-905-broken.md"),
+                              QStringLiteral("# REQ-SW-PL-905 - без двоеточие\n\n"
+                                             "- **Статус:** ACTIVE\n"))
+                 .isEmpty());
+
+    RequirementsWidget widget;
+    widget.openDirectory(root);
+
+    QLabel *status = widget.findChild<QLabel *>(QStringLiteral("rootStatusLabel"));
+    QVERIFY2(status, "the root status label must be findable by objectName");
+    QCOMPARE(status->text(), QStringLiteral("Файлове: 3 · пропуснати: 1"));
+    QVERIFY2(status->toolTip().contains(QStringLiteral("REQ-SW-PL-905-broken.md")),
+             qPrintable(status->toolTip()));
+    QVERIFY2(status->toolTip().contains(QStringLiteral("parser-conformant")),
+             qPrintable(status->toolTip()));
 }
 
 void TestWidgets::doneCandidateCounterHonoursDependencies()

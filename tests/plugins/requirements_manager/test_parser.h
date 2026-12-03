@@ -20,6 +20,10 @@ private slots:
     // walk could not read is reported instead of disappearing.
     void checkboxOutsideCriteriaSection_isProse();
     void parseDirectory_realTree_pl089HasTenCriteria();
+    // REQ-SW-PL-110 Fix 1: a candidate file that cannot be read is reported.
+    void parseDirectory_reportsSkippedFiles();
+    void parseDirectory_skipReasonMatchesCli();
+    void parseDirectories_skippedDedupedAcrossRoots();
     void parseDirectory_nestedSubdirSection();
     void parseDirectory_traceabilityFields();
     void parseReferences_annotationWithComma();

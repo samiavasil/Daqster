@@ -328,6 +328,9 @@ private:
     QString m_baseDir;
     QStringList m_roots;                 //!< merged tree roots currently loaded
     QVector<Requirement> m_requirements; //!< FULL parsed set (validation/preview/actions)
+    QVector<SkippedFile> m_skippedFiles; //!< candidates the
+                                        //!< walk could not read (REQ-SW-PL-110);
+                                        //!< shown next to the count, never dropped
     QVector<Requirement> m_filtered;     //!< subset feeding model/graph/matrix
     QVector<RequirementsValidator::Issue> m_validationIssues;
     int m_currentIndex; //!< index into m_requirements; -1 when none selected

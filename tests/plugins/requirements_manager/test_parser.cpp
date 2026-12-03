@@ -2133,5 +2133,109 @@ void TestParser::parseDirectory_realTree_pl089HasTenCriteria()
     QCOMPARE(req->criteriaDone.size(), 10);
 }
 
+void TestParser::parseDirectory_reportsSkippedFiles()
+{
+    // REQ-SW-PL-110 AC1: a file with no H1 and one with a dash instead of the
+    // colon are REPORTED, each with its path and reason — before this fix the
+    // walk dropped them and the window showed nothing at all.
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString activeDir = QDir(temp.path())
+                                  .filePath(QStringLiteral("DevelopmentProcess/requirements/active"));
+
+    writeFixture(activeDir, QStringLiteral("REQ-SW-PL-901-ok.md"),
+                 QStringLiteral("# REQ-SW-PL-901: Fine\n\n- **Статус:** ACTIVE\n"));
+    writeFixture(activeDir, QStringLiteral("REQ-SW-PL-902-dash.md"),
+                 QStringLiteral("# REQ-SW-PL-902 - Тире вместо двоеточие\n\n"
+                                "- **Статус:** ACTIVE\n"));
+    writeFixture(activeDir, QStringLiteral("REQ-SW-PL-903-noh1.md"),
+                 QStringLiteral("Изискване без първи ред.\n\n- **Статус:** ACTIVE\n"));
+
+    QVector<SkippedFile> skipped;
+    const QVector<Requirement> requirements =
+        RequirementsParser::parseDirectory(temp.path(), &skipped);
+
+    QCOMPARE(requirements.size(), 1);
+    QCOMPARE(skipped.size(), 2);
+    QHash<QString, QString> reasons;
+    for (const SkippedFile &entry : skipped) {
+        QVERIFY(!entry.path.isEmpty());
+        QCOMPARE(entry.section, QStringLiteral("active"));
+        reasons.insert(QFileInfo(entry.path).fileName(), entry.reason);
+    }
+    QVERIFY2(reasons.value(QStringLiteral("REQ-SW-PL-902-dash.md"))
+                 .contains(QStringLiteral("parser-conformant")),
+             qPrintable(reasons.value(QStringLiteral("REQ-SW-PL-902-dash.md"))));
+    QCOMPARE(reasons.value(QStringLiteral("REQ-SW-PL-903-noh1.md")),
+             QStringLiteral("няма ID в H1"));
+}
+
+void TestParser::parseDirectory_skipReasonMatchesCli()
+{
+    // REQ-SW-PL-110 AC2: the two vocabularies are ONE. The words the manager
+    // prints must be the words scripts/validate-traceability.sh fails with.
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString activeDir = QDir(temp.path())
+                                  .filePath(QStringLiteral("DevelopmentProcess/requirements/active"));
+    writeFixture(activeDir, QStringLiteral("REQ-SW-PL-902-dash.md"),
+                 QStringLiteral("# REQ-SW-PL-902 - Тире вместо двоеточие\n\n"
+                                "- **Статус:** ACTIVE\n"));
+    writeFixture(activeDir, QStringLiteral("REQ-SW-PL-903-noh1.md"),
+                 QStringLiteral("Изискване без първи ред.\n"));
+
+    QVector<SkippedFile> skipped;
+    RequirementsParser::parseDirectory(temp.path(), &skipped);
+    QStringList reasons;
+    for (const SkippedFile &entry : skipped)
+        reasons.append(entry.reason);
+    QVERIFY2(reasons.contains(QStringLiteral("няма ID в H1")),
+             qPrintable(reasons.join(QStringLiteral(" | "))));
+    QVERIFY2(reasons.filter(QStringLiteral("H1 не е parser-conformant")).size() == 1,
+             qPrintable(reasons.join(QStringLiteral(" | "))));
+
+    // And the CLI carries the same words. When the private checkout is absent
+    // the cross-check cannot run; the parser-side assertion above still stands.
+    const QString privateRoot = privateRepoRoot();
+    if (privateRoot.isEmpty())
+        return;
+    QFile script(QDir(privateRoot).filePath(
+        QStringLiteral("scripts/validate-traceability.sh")));
+    QVERIFY2(script.open(QIODevice::ReadOnly | QIODevice::Text),
+             qPrintable(script.fileName()));
+    const QString cli = QString::fromUtf8(script.readAll());
+    QVERIFY2(cli.contains(QStringLiteral("няма ID в H1")),
+             "the CLI must fail with the same words the manager shows");
+    QVERIFY2(cli.contains(QStringLiteral("H1 не е parser-conformant")),
+             "the CLI must fail with the same words the manager shows");
+}
+
+void TestParser::parseDirectories_skippedDedupedAcrossRoots()
+{
+    // REQ-SW-PL-110 AC3: a repo root and its own requirements tree are two ways
+    // to the same file; it is ONE skipped entry, the same rule the required
+    // files already follow.
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString root = temp.path();
+    const QString activeDir =
+        QDir(root).filePath(QStringLiteral("DevelopmentProcess/requirements/active"));
+    writeFixture(activeDir, QStringLiteral("REQ-SW-PL-902-dash.md"),
+                 QStringLiteral("# REQ-SW-PL-902 - Тире вместо двоеточие\n"));
+
+    QVector<SkippedFile> skipped;
+    const QVector<Requirement> requirements =
+        RequirementsParser::parseDirectories(
+            {RequirementRoot{root},
+             RequirementRoot{QDir(root).filePath(
+                 QStringLiteral("DevelopmentProcess/requirements"))}},
+            &skipped);
+
+    QVERIFY(requirements.isEmpty());
+    QCOMPARE(skipped.size(), 1);
+    QVERIFY2(skipped.first().path.endsWith(QStringLiteral("REQ-SW-PL-902-dash.md")),
+             qPrintable(skipped.first().path));
+}
+
 // No QTEST_GUILESS_MAIN here: the three test classes share one binary whose
 // main lives in test_main.cpp.

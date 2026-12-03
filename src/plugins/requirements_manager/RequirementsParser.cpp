@@ -418,6 +418,53 @@ void collectMarkdownFiles(const QString &dirPath, QVector<QFileInfo> &out)
     }
 }
 
+// The first H1 in the first 20 lines — the same window the CLI reads
+// (`head -20 | grep -m1 '^# '`), so both sides say "no ID in H1" for the same
+// reason (REQ-SW-PL-110).
+QString firstH1(const QString &content)
+{
+    const QStringList lines = content.split(QLatin1Char('\n'));
+    const int limit = qMin(lines.size(), 20);
+    for (int i = 0; i < limit; ++i) {
+        if (lines.at(i).startsWith(QStringLiteral("# ")))
+            return lines.at(i);
+    }
+    return QString();
+}
+
+// A file is a candidate for the "skipped" report when its NAME says requirement
+// (`REQ-*.md` / `DRAFT-REQ-*.md`, the CLI's `find -name 'REQ-*.md'`) or its H1
+// names one. README.md, RDD-PROCESS.md and the matrix are not requirements and
+// must not be reported as "skipped" just because the walk reads them.
+bool isRequirementCandidate(const QFileInfo &fileInfo, const QString &content)
+{
+    const QString name = fileInfo.fileName();
+    const bool named = (name.startsWith(QStringLiteral("REQ-"), Qt::CaseInsensitive)
+                        || name.startsWith(QStringLiteral("DRAFT-REQ-"),
+                                           Qt::CaseInsensitive))
+                       && name.endsWith(QStringLiteral(".md"), Qt::CaseInsensitive);
+    if (named)
+        return true;
+    return firstH1(content).contains(QStringLiteral("REQ-"));
+}
+
+// Why the walk did not read the file, in the words the command line prints
+// (scripts/validate-traceability.sh): one vocabulary, two places.
+QString skipReason(const QFileInfo &fileInfo, const QString &content)
+{
+    if (content.isEmpty()) {
+        return fileInfo.isReadable() ? QStringLiteral("няма ID в H1")
+                                     : QStringLiteral("файлът не се отваря");
+    }
+    const QString h1 = firstH1(content);
+    static const QRegularExpression idRe(
+        QStringLiteral("REQ-[A-Z]+(-[A-Z]+)?-[0-9]{3}"));
+    if (!idRe.match(h1).hasMatch())
+        return QStringLiteral("няма ID в H1");
+    // The ID is there; the colon the parser requires is not.
+    return QStringLiteral("H1 не е parser-conformant — липсва двоеточие след ID-то");
+}
+
 // Resolves the directory a parse must WALK — the scope of the requirement set.
 //
 // A caller may pass a repo root (containing DevelopmentProcess/requirements) or
@@ -824,7 +871,8 @@ QString headingForVersion(const QString &version)
 
 } // namespace RequirementTemplate
 
-QVector<Requirement> RequirementsParser::parseDirectory(const QString &baseDir)
+QVector<Requirement> RequirementsParser::parseDirectory(const QString &baseDir,
+                                                        QVector<SkippedFile> *skipped)
 {
     QVector<Requirement> result;
     QVector<QFileInfo> files;
@@ -836,7 +884,14 @@ QVector<Requirement> RequirementsParser::parseDirectory(const QString &baseDir)
         Requirement req;
         if (parseFile(fileInfo, section, req)) {
             result.append(req);
+            continue;
         }
+        // A candidate that did not parse is REPORTED, not dropped
+        // (REQ-SW-PL-110). parseFile filled rawContent before it gave up, so
+        // the reason needs no second read and no new parseFile signature.
+        if (skipped && isRequirementCandidate(fileInfo, req.rawContent))
+            skipped->append(SkippedFile{fileInfo.absoluteFilePath(), section,
+                                        skipReason(fileInfo, req.rawContent)});
     }
 
     std::sort(result.begin(), result.end(),
@@ -858,7 +913,8 @@ QString RequirementsParser::repoForId(const QString &id)
     return QStringLiteral("other");
 }
 
-QVector<Requirement> RequirementsParser::parseDirectories(const QVector<RequirementRoot> &roots)
+QVector<Requirement> RequirementsParser::parseDirectories(const QVector<RequirementRoot> &roots,
+                                                         QVector<SkippedFile> *skipped)
 {
     QVector<Requirement> result;
     // Roots are deduplicated by canonical path (discoverRepoRoots), but the
@@ -867,8 +923,23 @@ QVector<Requirement> RequirementsParser::parseDirectories(const QVector<Requirem
     // two sibling roots where one is a symlink. Dedup by canonical FILE path so
     // each file is parsed exactly once.
     QSet<QString> seenFiles;
+    // The same dedup applies to the skipped list: a file reached through two
+    // roots is ONE skipped file, not two (REQ-SW-PL-110 AC3).
+    QSet<QString> seenSkipped;
     for (const RequirementRoot &root : roots) {
-        QVector<Requirement> parsed = parseDirectory(root.repoRoot);
+        QVector<SkippedFile> rootSkipped;
+        QVector<Requirement> parsed = parseDirectory(root.repoRoot,
+                                                     skipped ? &rootSkipped : nullptr);
+        for (const SkippedFile &entry : rootSkipped) {
+            const QFileInfo info(entry.path);
+            const QString canonical = info.canonicalFilePath();
+            const QString key = canonical.isEmpty() ? info.absoluteFilePath()
+                                                    : canonical;
+            if (seenSkipped.contains(key))
+                continue;
+            seenSkipped.insert(key);
+            skipped->append(entry);
+        }
         for (Requirement &req : parsed) {
             const QFileInfo fileInfo(req.filePath);
             const QString canonical = fileInfo.canonicalFilePath();

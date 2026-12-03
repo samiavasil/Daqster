@@ -249,6 +249,25 @@ struct RequirementRoot
 };
 
 /**
+ * @brief One file the requirements walk could not read as a requirement.
+ *
+ * REQ-SW-PL-110: a file whose H1 is not `# REQ-XXX-NNN: заглавие` used to
+ * vanish — no row in the tree, no error in the report, no number. The command
+ * line (`scripts/validate-traceability.sh`) named it and the window did not,
+ * so the one place a human works was the one place that stayed silent.
+ *
+ * Only CANDIDATE files are reported: a name `REQ-*.md` / `DRAFT-REQ-*.md`, or
+ * an H1 that names a requirement. README.md, RDD-PROCESS.md and the matrix are
+ * not requirements and are not "skipped" — they are simply not candidates.
+ */
+struct SkippedFile
+{
+    QString path;     //!< absolute path of the file that was not read
+    QString section;  //!< "active" | "archive" (empty when outside both)
+    QString reason;   //!< why, in the words the command line prints
+};
+
+/**
  * @brief Parses requirement Markdown files from a base requirements directory.
  *
  * Expected layout:
@@ -273,10 +292,15 @@ public:
      * know about.
      *
      * @param baseDir Repo root or requirements directory to parse.
+     * @param skipped When not null, receives one entry per candidate file that
+     *        could not be read as a requirement (REQ-SW-PL-110) — a file is
+     *        reported, never silently dropped. The default keeps every existing
+     *        caller source-compatible.
      * @return Requirements sorted by ID; files without a parser-conformant H1
-     *         are skipped.
+     *         are skipped (and reported through @p skipped when asked).
      */
-    static QVector<Requirement> parseDirectory(const QString &baseDir);
+    static QVector<Requirement> parseDirectory(const QString &baseDir,
+                                               QVector<SkippedFile> *skipped = nullptr);
 
     /**
      * @brief Parses several requirements tree roots and merges them into one
@@ -286,8 +310,14 @@ public:
      * is stamped with @c repo derived from its ID prefix (REQ-SW-* -> "public",
      * other REQ-* -> "private", anything else -> "other"). The merged vector
      * is stable-sorted by (id, repo) case-insensitively.
+     *
+     * @param roots Roots to parse and merge.
+     * @param skipped When not null, receives the skipped files of every root,
+     *        deduplicated by canonical path (a file reached through two roots
+     *        is ONE skipped file, not two).
      */
-    static QVector<Requirement> parseDirectories(const QVector<RequirementRoot> &roots);
+    static QVector<Requirement> parseDirectories(const QVector<RequirementRoot> &roots,
+                                                 QVector<SkippedFile> *skipped = nullptr);
 
     /**
      * @brief Discovers the requirements tree roots to load (REQ-SW-PL-012).
