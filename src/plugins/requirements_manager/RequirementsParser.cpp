@@ -208,9 +208,10 @@ QString descriptionVersion(const QString &heading)
 // "Изисквания (Acceptance Criteria)", the template's
 // "Как ще разберем, че работи[(AC)]" and the Bulgarian translation of the
 // first one, "Критерии за приемане". Missing the last one was not cosmetic:
-// the checkbox bullets were still recognized (they are recognized anywhere),
-// but a "### ACn" heading or a numbered/table entry under that heading was
-// invisible, so those requirements were graded "no acceptance criteria".
+// the checkbox bullets were still recognized anywhere in the file (until
+// REQ-SW-PL-110 scoped them to the criteria section), but a "### ACn" heading
+// or a numbered/table entry under that heading was invisible, so those
+// requirements were graded "no acceptance criteria".
 bool isCriteriaHeading(const QString &heading)
 {
     const QString text = heading.trimmed();

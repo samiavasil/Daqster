@@ -411,8 +411,9 @@ void TestParser::parseDirectory_criteriaHeadingBulgarian()
     // on the real tree (two files use it). It was not in the alias set, so its
     // "### ACn" headings were invisible: the requirement was parsed with zero
     // criteria and graded "no acceptance criteria defined" while the ACs were
-    // plainly written. The checkbox bullet needs no heading (bullets are
-    // recognized anywhere), which is exactly why the gap stayed hidden.
+    // plainly written. At that time a checkbox bullet needed no heading — it
+    // was recognized anywhere in the file (REQ-SW-PL-110 scoped it to the
+    // section) — which is exactly why the gap stayed hidden.
     QTemporaryDir temp;
     QVERIFY(temp.isValid());
     const QString activeDir = QDir(temp.path())

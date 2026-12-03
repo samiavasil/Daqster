@@ -138,8 +138,8 @@ public:
      * @brief One line per missing precondition; empty when nothing is missing.
      *
      * Each line names the thing and where to fix it: `AC2 не е отметнат`,
-     * `зависимостта X не е завършена (STATUS)`, `няма ревю запис`,
-     * `последната присъда е „ВЪРНАТО“`,
+     * зависимост, която липсва или не е завършена (кодът печата ID-то и
+     * суровия ѝ статус), `няма ревю запис`, `последната присъда е „ВЪРНАТО“`,
      * `кодът още не е в develop (на клона X е): <път>`, `DONE извън archive/`.
      * When the develop check could not run at all the line is
      * `не мога да проверя дали кодът е в develop: <причина>`, and while it is
