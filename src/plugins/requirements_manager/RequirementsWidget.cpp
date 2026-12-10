@@ -112,6 +112,7 @@ RequirementsWidget::RequirementsWidget(QWidget *parent)
                                                | Qt::LinksAccessibleByKeyboard);
     m_validationLabel->setVisible(false);
     m_rootStatusLabel = new QLabel(this);
+    m_rootStatusLabel->setObjectName(QStringLiteral("rootStatusLabel"));
 
     m_editAction = new QAction(tr("Edit"), this);
     m_editAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+E")));
@@ -457,7 +458,8 @@ void RequirementsWidget::reload()
     QVector<RequirementRoot> roots;
     for (const QString &root : m_roots)
         roots.append(RequirementRoot{root});
-    m_requirements = RequirementsParser::parseDirectories(roots);
+    m_skippedFiles.clear();
+    m_requirements = RequirementsParser::parseDirectories(roots, &m_skippedFiles);
 
     // The DONE gate (REQ-SW-PL-107) has TWO halves. The file half — the review
     // record and the criteria — is answered here, once per load, because it is
@@ -466,7 +468,7 @@ void RequirementsWidget::reload()
     // check_no_event_loops.cmake), so it starts asynchronously and the rows are
     // patched in place when it answers (onDoneGateAnswers()).
     for (Requirement &req : m_requirements)
-        DoneGate::evaluateLocal(req, roots);
+        DoneGate::evaluateLocal(req, roots, m_requirements);
     startDoneGateCheck(roots);
 
     // Идеите се четат веднъж на зареждане (REQ-SW-PL-098): колоната
@@ -497,10 +499,35 @@ void RequirementsWidget::reload()
     // The promotion rules (REQ-SW-PL-098) are the SAME three the private guard
     // enforces; they are part of the report so nobody has to run a script.
     m_validationIssues += RequirementsValidator::validateIdeaLinks(m_requirements, m_ideas);
+    // A file the walk could not read is an ISSUE, not silence (REQ-SW-PL-110):
+    // the same list the warning bar opens, with no ID (there is none to click).
+    for (const SkippedFile &entry : m_skippedFiles) {
+        RequirementsValidator::Issue issue;
+        issue.field = QStringLiteral("file");
+        issue.message = tr("пропуснат файл: %1 — %2").arg(entry.path, entry.reason);
+        issue.severity = RequirementsValidator::Severity::Warning;
+        issue.filePath = entry.path;
+        m_validationIssues.append(issue);
+        qCWarning(lcFramework) << "RequirementsManager: пропуснат файл"
+                               << entry.path << "—" << entry.reason;
+    }
+    // "Файлове" counts what is on disk among the candidates (loaded + skipped);
+    // the skipped number is never folded into the loaded one, so a file that
+    // stops parsing shows up as a delta in exactly one place.
     m_rootStatusLabel->setText(
-        tr("Roots loaded: %1  |  Requirements: %2")
-            .arg(m_roots.size())
-            .arg(m_requirements.size()));
+        tr("Файлове: %1 · пропуснати: %2")
+            .arg(m_requirements.size() + m_skippedFiles.size())
+            .arg(m_skippedFiles.size()));
+    if (m_skippedFiles.isEmpty()) {
+        m_rootStatusLabel->setToolTip(
+            tr("Всички файлове с име на изискване са прочетени (%1 корена).")
+                .arg(m_roots.size()));
+    } else {
+        QStringList lines;
+        for (const SkippedFile &entry : m_skippedFiles)
+            lines.append(QStringLiteral("%1 — %2").arg(entry.path, entry.reason));
+        m_rootStatusLabel->setToolTip(lines.join(QStringLiteral("\n")));
+    }
 
     // Recomputed on every reload (REQ-SW-PL-099): a draft is visible without
     // opening a single file. Since REQ-SW-PL-100 it also says how long the
@@ -576,7 +603,8 @@ void RequirementsWidget::updateDoneCandidateCounter()
     m_doneCandidateLabel->setText(tr("кандидати за DONE: %1").arg(candidates.size()));
     m_doneCandidateLabel->setToolTip(
         candidates.isEmpty()
-            ? tr("Няма изискване с всички AC, приемащо ревю и код в develop.")
+            ? tr("Няма изискване с всички AC, завършени зависимости, "
+                 "приемащо ревю и код в develop.")
             : tr("Чакат само твоята присъда: %1").arg(candidates.join(QStringLiteral(", "))));
 }
 
@@ -602,7 +630,7 @@ void RequirementsWidget::onDoneGateAnswers()
     for (Requirement &req : m_requirements) {
         const auto it = answers.constFind(req.filePath);
         if (it != answers.constEnd())
-            DoneGate::applyCodeAnswer(req, *it);
+            DoneGate::applyCodeAnswer(req, *it, m_requirements);
     }
 
     // Patch the badge in place instead of rebuilding the tree: the answer
@@ -831,12 +859,12 @@ QStringList RequirementsWidget::doneGateMessage(QString id) const
         // IMPLEMENTED yet: the check ran for every cited path of the tree, so
         // the answer is already here and no git call happens on this thread.
         const Requirement req = evaluateCandidate(candidate);
-        missing = DoneGate::missingPreconditions(req);
+        // Dependencies are part of the SAME list (REQ-SW-PL-110): the rule
+        // lives in DoneGate, so this message, the badge and the counter cannot
+        // disagree about what "finished" means.
+        missing = DoneGate::missingPreconditions(req, m_requirements);
         break;
     }
-    // The pre-existing rule, kept in the same list so the owner still sees ONE
-    // message: a requirement does not close before what it depends on.
-    missing.append(dependencyBlockers(filePath));
     return missing;
 }
 
@@ -847,34 +875,9 @@ Requirement RequirementsWidget::evaluateCandidate(const Requirement &candidate) 
     // since the load); the git half is the answer of the last asynchronous
     // check. applyCodeAnswer() ignores an answer about other paths, so a file
     // that changed its citations stays pending rather than passing.
-    DoneGate::evaluateLocal(req, repoRoots());
-    DoneGate::applyCodeAnswer(req, DoneGate::codeAnswerOf(candidate));
+    DoneGate::evaluateLocal(req, repoRoots(), m_requirements);
+    DoneGate::applyCodeAnswer(req, DoneGate::codeAnswerOf(candidate), m_requirements);
     return req;
-}
-
-QStringList RequirementsWidget::dependencyBlockers(const QString &filePath) const
-{
-    QStringList unfinished;
-    for (const Requirement &req : m_requirements) {
-        if (req.filePath != filePath)
-            continue;
-        for (const QString &dep : req.dependencies) {
-            const Requirement *target = nullptr;
-            for (const Requirement &candidate : m_requirements) {
-                if (candidate.id == dep) {
-                    target = &candidate;
-                    break;
-                }
-            }
-            if (!target)
-                unfinished.append(QStringLiteral("зависимостта %1 липсва").arg(dep));
-            else if (target->status != QStringLiteral("DONE"))
-                unfinished.append(QStringLiteral("зависимостта %1 не е DONE (%2)")
-                                      .arg(dep, target->status));
-        }
-        break;
-    }
-    return unfinished;
 }
 
 bool RequirementsWidget::markDone(QString id, const QString &date)

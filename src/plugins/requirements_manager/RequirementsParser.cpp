@@ -208,9 +208,10 @@ QString descriptionVersion(const QString &heading)
 // "Изисквания (Acceptance Criteria)", the template's
 // "Как ще разберем, че работи[(AC)]" and the Bulgarian translation of the
 // first one, "Критерии за приемане". Missing the last one was not cosmetic:
-// the checkbox bullets were still recognized (they are recognized anywhere),
-// but a "### ACn" heading or a numbered/table entry under that heading was
-// invisible, so those requirements were graded "no acceptance criteria".
+// the checkbox bullets were still recognized anywhere in the file (until
+// REQ-SW-PL-110 scoped them to the criteria section), but a "### ACn" heading
+// or a numbered/table entry under that heading was invisible, so those
+// requirements were graded "no acceptance criteria".
 bool isCriteriaHeading(const QString &heading)
 {
     const QString text = heading.trimmed();
@@ -416,6 +417,53 @@ void collectMarkdownFiles(const QString &dirPath, QVector<QFileInfo> &out)
             out.append(entry);
         }
     }
+}
+
+// The first H1 in the first 20 lines — the same window the CLI reads
+// (`head -20 | grep -m1 '^# '`), so both sides say "no ID in H1" for the same
+// reason (REQ-SW-PL-110).
+QString firstH1(const QString &content)
+{
+    const QStringList lines = content.split(QLatin1Char('\n'));
+    const int limit = qMin(lines.size(), 20);
+    for (int i = 0; i < limit; ++i) {
+        if (lines.at(i).startsWith(QStringLiteral("# ")))
+            return lines.at(i);
+    }
+    return QString();
+}
+
+// A file is a candidate for the "skipped" report when its NAME says requirement
+// (`REQ-*.md` / `DRAFT-REQ-*.md`, the CLI's `find -name 'REQ-*.md'`) or its H1
+// names one. README.md, RDD-PROCESS.md and the matrix are not requirements and
+// must not be reported as "skipped" just because the walk reads them.
+bool isRequirementCandidate(const QFileInfo &fileInfo, const QString &content)
+{
+    const QString name = fileInfo.fileName();
+    const bool named = (name.startsWith(QStringLiteral("REQ-"), Qt::CaseInsensitive)
+                        || name.startsWith(QStringLiteral("DRAFT-REQ-"),
+                                           Qt::CaseInsensitive))
+                       && name.endsWith(QStringLiteral(".md"), Qt::CaseInsensitive);
+    if (named)
+        return true;
+    return firstH1(content).contains(QStringLiteral("REQ-"));
+}
+
+// Why the walk did not read the file, in the words the command line prints
+// (scripts/validate-traceability.sh): one vocabulary, two places.
+QString skipReason(const QFileInfo &fileInfo, const QString &content)
+{
+    if (content.isEmpty()) {
+        return fileInfo.isReadable() ? QStringLiteral("няма ID в H1")
+                                     : QStringLiteral("файлът не се отваря");
+    }
+    const QString h1 = firstH1(content);
+    static const QRegularExpression idRe(
+        QStringLiteral("REQ-[A-Z]+(-[A-Z]+)?-[0-9]{3}"));
+    if (!idRe.match(h1).hasMatch())
+        return QStringLiteral("няма ID в H1");
+    // The ID is there; the colon the parser requires is not.
+    return QStringLiteral("H1 не е parser-conformant — липсва двоеточие след ID-то");
 }
 
 // Resolves the directory a parse must WALK — the scope of the requirement set.
@@ -824,7 +872,8 @@ QString headingForVersion(const QString &version)
 
 } // namespace RequirementTemplate
 
-QVector<Requirement> RequirementsParser::parseDirectory(const QString &baseDir)
+QVector<Requirement> RequirementsParser::parseDirectory(const QString &baseDir,
+                                                        QVector<SkippedFile> *skipped)
 {
     QVector<Requirement> result;
     QVector<QFileInfo> files;
@@ -836,7 +885,14 @@ QVector<Requirement> RequirementsParser::parseDirectory(const QString &baseDir)
         Requirement req;
         if (parseFile(fileInfo, section, req)) {
             result.append(req);
+            continue;
         }
+        // A candidate that did not parse is REPORTED, not dropped
+        // (REQ-SW-PL-110). parseFile filled rawContent before it gave up, so
+        // the reason needs no second read and no new parseFile signature.
+        if (skipped && isRequirementCandidate(fileInfo, req.rawContent))
+            skipped->append(SkippedFile{fileInfo.absoluteFilePath(), section,
+                                        skipReason(fileInfo, req.rawContent)});
     }
 
     std::sort(result.begin(), result.end(),
@@ -858,7 +914,8 @@ QString RequirementsParser::repoForId(const QString &id)
     return QStringLiteral("other");
 }
 
-QVector<Requirement> RequirementsParser::parseDirectories(const QVector<RequirementRoot> &roots)
+QVector<Requirement> RequirementsParser::parseDirectories(const QVector<RequirementRoot> &roots,
+                                                         QVector<SkippedFile> *skipped)
 {
     QVector<Requirement> result;
     // Roots are deduplicated by canonical path (discoverRepoRoots), but the
@@ -867,8 +924,23 @@ QVector<Requirement> RequirementsParser::parseDirectories(const QVector<Requirem
     // two sibling roots where one is a symlink. Dedup by canonical FILE path so
     // each file is parsed exactly once.
     QSet<QString> seenFiles;
+    // The same dedup applies to the skipped list: a file reached through two
+    // roots is ONE skipped file, not two (REQ-SW-PL-110 AC3).
+    QSet<QString> seenSkipped;
     for (const RequirementRoot &root : roots) {
-        QVector<Requirement> parsed = parseDirectory(root.repoRoot);
+        QVector<SkippedFile> rootSkipped;
+        QVector<Requirement> parsed = parseDirectory(root.repoRoot,
+                                                     skipped ? &rootSkipped : nullptr);
+        for (const SkippedFile &entry : rootSkipped) {
+            const QFileInfo info(entry.path);
+            const QString canonical = info.canonicalFilePath();
+            const QString key = canonical.isEmpty() ? info.absoluteFilePath()
+                                                    : canonical;
+            if (seenSkipped.contains(key))
+                continue;
+            seenSkipped.insert(key);
+            skipped->append(entry);
+        }
         for (Requirement &req : parsed) {
             const QFileInfo fileInfo(req.filePath);
             const QString canonical = fileInfo.canonicalFilePath();
@@ -970,20 +1042,68 @@ void RequirementsParser::setCriterionChecked(Requirement &req, int index, bool d
         return;
 
     QStringList lines = req.rawContent.split(QStringLiteral("\n"));
-    const QString marker = QStringLiteral("- [");
+    // The same shape the parser counts (criterionRe in parseFile): a leading
+    // indent and spaces around the dash are part of the dialect, so a bullet
+    // written that way must not be missed here (REQ-SW-PL-111 R1-4).
+    static const QRegularExpression checkboxLine(
+        QStringLiteral("^\\s*-\\s*\\[([ xX])\\]\\s*(.*)$"));
+    static const QRegularExpression numberedLine(QStringLiteral("^\\s*\\d+\\.\\s+"));
 
+    // The list the manager draws is acceptanceCriteria, which comes from FOUR
+    // dialects in document order and only inside the criteria section
+    // (REQ-SW-PL-111). Counting only `- [` here put the tick on a different
+    // criterion as soon as a heading, a numbered entry or a table row came
+    // first — the index and the line have to be found by the same rule the
+    // parser used.
+    bool inCriteria = false;
     int matched = 0;
+    Requirement probe; // only the "is this line a criterion" answer is used
     for (QString &line : lines) {
-        if (line.startsWith(marker)) {
-            if (matched == index) {
-                line = QStringLiteral("- [%1] %2")
-                           .arg(done ? QStringLiteral("x") : QStringLiteral(" "))
-                           .arg(req.acceptanceCriteria.at(index));
-                req.criteriaDone[index] = done;
-                break;
-            }
-            ++matched;
+        const QString trimmed = line.trimmed();
+        if (trimmed.startsWith(QStringLiteral("## "))) {
+            inCriteria = isCriteriaHeading(trimmed.mid(3).trimmed());
+            continue;
         }
+        if (!inCriteria)
+            continue;
+
+        const bool isHeading =
+            trimmed.startsWith(QStringLiteral("### "))
+            && appendCriterionHeading(line, probe);
+        const bool isCheckbox = !isHeading && checkboxLine.match(line).hasMatch();
+        const bool isNumberedOrTable =
+            !isHeading && !isCheckbox && appendCriterionLine(line, probe);
+        if (!isHeading && !isCheckbox && !isNumberedOrTable)
+            continue;
+
+        if (matched != index) {
+            ++matched;
+            continue;
+        }
+
+        if (isCheckbox) {
+            line = QStringLiteral("- [%1] %2")
+                       .arg(done ? QStringLiteral("x") : QStringLiteral(" "))
+                       .arg(req.acceptanceCriteria.at(index));
+            req.criteriaDone[index] = done;
+        } else if (isNumberedOrTable && numberedLine.match(line).hasMatch()) {
+            // A numbered criterion has no checkbox syntax of its own: keep the
+            // number as visible text and give the line a bullet, which the
+            // parser already counts inside the section (REQ-SW-PL-111). A
+            // heading or a table row has no safe rewrite without new syntax,
+            // so it is left untouched — never a different criterion.
+            int indentEnd = 0;
+            while (indentEnd < line.size()
+                   && (line.at(indentEnd) == QLatin1Char(' ')
+                       || line.at(indentEnd) == QLatin1Char('\t')))
+                ++indentEnd;
+            line = line.left(indentEnd)
+                   + QStringLiteral("- [%1] %2")
+                         .arg(done ? QStringLiteral("x") : QStringLiteral(" "))
+                         .arg(trimmed);
+            req.criteriaDone[index] = done;
+        }
+        break;
     }
     req.rawContent = lines.join(QStringLiteral("\n"));
 }
@@ -1639,11 +1759,20 @@ bool RequirementsParser::parseFile(const QFileInfo &fileInfo, const QString &sec
                 continue;
         }
 
-        const QRegularExpressionMatch criterionMatch = criterionRe.match(line);
-        if (criterionMatch.hasMatch()) {
-            out.acceptanceCriteria.append(criterionMatch.captured(2).trimmed());
-            out.criteriaDone.append(criterionMatch.captured(1).toLower() == QStringLiteral("x"));
-            continue;
+        // A criterion is a criterion only INSIDE the criteria section
+        // (REQ-SW-PL-110): a `- [ ]` list under "Технически детайли" is a
+        // to-do list, not a promise, and counting it inflated "AC x/y" and
+        // blocked DONE for a list nobody signed. Outside the section the line
+        // falls through to the description and stays readable prose. The
+        // heading and table dialects are already scoped below by `inCriteria`.
+        if (inCriteria) {
+            const QRegularExpressionMatch criterionMatch = criterionRe.match(line);
+            if (criterionMatch.hasMatch()) {
+                out.acceptanceCriteria.append(criterionMatch.captured(2).trimmed());
+                out.criteriaDone.append(criterionMatch.captured(1).toLower()
+                                        == QStringLiteral("x"));
+                continue;
+            }
         }
 
         // Numbered entries and table rows only count inside the criteria

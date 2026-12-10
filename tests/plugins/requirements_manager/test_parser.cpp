@@ -1,8 +1,10 @@
 #include <QtTest>
 #include <QTemporaryDir>
+#include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QFileInfo>
 #include <QHash>
 #include <QTextStream>
 
@@ -148,6 +150,27 @@ const Requirement *findRequirement(const QVector<Requirement> &requirements,
             return &req;
     }
     return nullptr;
+}
+
+// The private repo carries the real requirements tree (REQ-SW-* live there);
+// it is a sibling of this checkout. Empty = the tree cannot be reached, and a
+// test that reads it must SKIP rather than pass on something it did not read.
+QString privateRepoRoot()
+{
+    QStringList candidates;
+    const QString fromEnv = qEnvironmentVariable("DAQSTER_PRIVATE_REPO");
+    if (!fromEnv.isEmpty())
+        candidates << fromEnv;
+    const QDir appDir(QCoreApplication::applicationDirPath());
+    candidates << appDir.filePath(QStringLiteral("../../../DaqsterAiStudio"))
+               << appDir.filePath(QStringLiteral("../../DaqsterAiStudio"))
+               << QDir::current().filePath(QStringLiteral("../DaqsterAiStudio"));
+    for (const QString &candidate : candidates) {
+        if (QFileInfo::exists(QDir(candidate).filePath(
+                QStringLiteral("DevelopmentProcess/requirements"))))
+            return QDir(candidate).absolutePath();
+    }
+    return QString();
 }
 
 // Minimal Requirement record for the phaseStatus() unit tests: only the three
@@ -388,8 +411,9 @@ void TestParser::parseDirectory_criteriaHeadingBulgarian()
     // on the real tree (two files use it). It was not in the alias set, so its
     // "### ACn" headings were invisible: the requirement was parsed with zero
     // criteria and graded "no acceptance criteria defined" while the ACs were
-    // plainly written. The checkbox bullet needs no heading (bullets are
-    // recognized anywhere), which is exactly why the gap stayed hidden.
+    // plainly written. At that time a checkbox bullet needed no heading — it
+    // was recognized anywhere in the file (REQ-SW-PL-110 scoped it to the
+    // section) — which is exactly why the gap stayed hidden.
     QTemporaryDir temp;
     QVERIFY(temp.isValid());
     const QString activeDir = QDir(temp.path())
@@ -2061,6 +2085,278 @@ void TestParser::createdAliasDoesNotRewriteTheRealTree()
             ++rewritten;
     }
     QCOMPARE(rewritten, 0);
+}
+
+void TestParser::checkboxOutsideCriteriaSection_isProse()
+{
+    // REQ-SW-PL-110 Fix 2: a `- [ ]` bullet is a criterion only inside the
+    // criteria section. Under "Технически детайли" it is a to-do list, and
+    // counting it inflated "AC x/y" and blocked DONE for a list nobody signed.
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString activeDir = QDir(temp.path())
+                                  .filePath(QStringLiteral("DevelopmentProcess/requirements/active"));
+
+    writeFixture(activeDir, QStringLiteral("REQ-SW-PL-910-outside.md"),
+                 QStringLiteral(
+                     "# REQ-SW-PL-910: Критерии и списък\n\n"
+                     "- **Статус:** ACTIVE\n\n"
+                     "## Накратко\n\nОписание.\n\n"
+                     "## Как ще разберем, че работи\n\n"
+                     "- [ ] 1. Първи критерий.\n"
+                     "- [x] 2. Втори критерий.\n\n"
+                     "## Технически детайли\n\n"
+                     "- [ ] остава да се направи нещо\n"
+                     "- [ ] и още нещо\n"));
+
+    const QVector<Requirement> requirements = RequirementsParser::parseDirectory(temp.path());
+    const Requirement *req = findRequirement(requirements, QStringLiteral("REQ-SW-PL-910"));
+    QVERIFY2(req, "REQ-SW-PL-910 should be parsed");
+    QCOMPARE(req->acceptanceCriteria.size(), 2);
+    QCOMPARE(req->criteriaDone.size(), 2);
+    QVERIFY(!req->criteriaDone.at(0));
+    QVERIFY(req->criteriaDone.at(1));
+}
+
+void TestParser::parseDirectory_realTree_pl089HasTenCriteria()
+{
+    // REQ-SW-PL-110 AC10: on the real tree REQ-SW-PL-089 carries TEN criteria,
+    // not sixteen — the six checkboxes under "Фаза 0.5" are a plan, not the
+    // contract. The file itself is NOT edited; the parser stops counting.
+    const QString root = privateRepoRoot();
+    if (root.isEmpty())
+        QSKIP("личното repo не е достъпно — реалното дърво не може да се провери");
+
+    const QVector<Requirement> requirements = RequirementsParser::parseDirectory(root);
+    const Requirement *req = findRequirement(requirements, QStringLiteral("REQ-SW-PL-089"));
+    QVERIFY2(req, "REQ-SW-PL-089 трябва да е в реалното дърво (active/ или archive/)");
+    QCOMPARE(req->acceptanceCriteria.size(), 10);
+    QCOMPARE(req->criteriaDone.size(), 10);
+}
+
+void TestParser::parseDirectory_reportsSkippedFiles()
+{
+    // REQ-SW-PL-110 AC1: a file with no H1 and one with a dash instead of the
+    // colon are REPORTED, each with its path and reason — before this fix the
+    // walk dropped them and the window showed nothing at all.
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString activeDir = QDir(temp.path())
+                                  .filePath(QStringLiteral("DevelopmentProcess/requirements/active"));
+
+    writeFixture(activeDir, QStringLiteral("REQ-SW-PL-901-ok.md"),
+                 QStringLiteral("# REQ-SW-PL-901: Fine\n\n- **Статус:** ACTIVE\n"));
+    writeFixture(activeDir, QStringLiteral("REQ-SW-PL-902-dash.md"),
+                 QStringLiteral("# REQ-SW-PL-902 - Тире вместо двоеточие\n\n"
+                                "- **Статус:** ACTIVE\n"));
+    writeFixture(activeDir, QStringLiteral("REQ-SW-PL-903-noh1.md"),
+                 QStringLiteral("Изискване без първи ред.\n\n- **Статус:** ACTIVE\n"));
+
+    QVector<SkippedFile> skipped;
+    const QVector<Requirement> requirements =
+        RequirementsParser::parseDirectory(temp.path(), &skipped);
+
+    QCOMPARE(requirements.size(), 1);
+    QCOMPARE(skipped.size(), 2);
+    QHash<QString, QString> reasons;
+    for (const SkippedFile &entry : skipped) {
+        QVERIFY(!entry.path.isEmpty());
+        QCOMPARE(entry.section, QStringLiteral("active"));
+        reasons.insert(QFileInfo(entry.path).fileName(), entry.reason);
+    }
+    QVERIFY2(reasons.value(QStringLiteral("REQ-SW-PL-902-dash.md"))
+                 .contains(QStringLiteral("parser-conformant")),
+             qPrintable(reasons.value(QStringLiteral("REQ-SW-PL-902-dash.md"))));
+    QCOMPARE(reasons.value(QStringLiteral("REQ-SW-PL-903-noh1.md")),
+             QStringLiteral("няма ID в H1"));
+}
+
+void TestParser::parseDirectory_skipReasonMatchesCli()
+{
+    // REQ-SW-PL-110 AC2: the two vocabularies are ONE. The words the manager
+    // prints must be the words scripts/validate-traceability.sh fails with.
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString activeDir = QDir(temp.path())
+                                  .filePath(QStringLiteral("DevelopmentProcess/requirements/active"));
+    writeFixture(activeDir, QStringLiteral("REQ-SW-PL-902-dash.md"),
+                 QStringLiteral("# REQ-SW-PL-902 - Тире вместо двоеточие\n\n"
+                                "- **Статус:** ACTIVE\n"));
+    writeFixture(activeDir, QStringLiteral("REQ-SW-PL-903-noh1.md"),
+                 QStringLiteral("Изискване без първи ред.\n"));
+
+    QVector<SkippedFile> skipped;
+    RequirementsParser::parseDirectory(temp.path(), &skipped);
+    QStringList reasons;
+    for (const SkippedFile &entry : skipped)
+        reasons.append(entry.reason);
+    QVERIFY2(reasons.contains(QStringLiteral("няма ID в H1")),
+             qPrintable(reasons.join(QStringLiteral(" | "))));
+    QVERIFY2(reasons.filter(QStringLiteral("H1 не е parser-conformant")).size() == 1,
+             qPrintable(reasons.join(QStringLiteral(" | "))));
+
+    // And the CLI carries the same words. When the private checkout is absent
+    // the cross-check cannot run; the parser-side assertion above still stands.
+    const QString privateRoot = privateRepoRoot();
+    if (privateRoot.isEmpty())
+        return;
+    QFile script(QDir(privateRoot).filePath(
+        QStringLiteral("scripts/validate-traceability.sh")));
+    QVERIFY2(script.open(QIODevice::ReadOnly | QIODevice::Text),
+             qPrintable(script.fileName()));
+    const QString cli = QString::fromUtf8(script.readAll());
+    QVERIFY2(cli.contains(QStringLiteral("няма ID в H1")),
+             "the CLI must fail with the same words the manager shows");
+    QVERIFY2(cli.contains(QStringLiteral("H1 не е parser-conformant")),
+             "the CLI must fail with the same words the manager shows");
+}
+
+void TestParser::parseDirectories_skippedDedupedAcrossRoots()
+{
+    // REQ-SW-PL-110 AC3: a repo root and its own requirements tree are two ways
+    // to the same file; it is ONE skipped entry, the same rule the required
+    // files already follow.
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString root = temp.path();
+    const QString activeDir =
+        QDir(root).filePath(QStringLiteral("DevelopmentProcess/requirements/active"));
+    writeFixture(activeDir, QStringLiteral("REQ-SW-PL-902-dash.md"),
+                 QStringLiteral("# REQ-SW-PL-902 - Тире вместо двоеточие\n"));
+
+    QVector<SkippedFile> skipped;
+    const QVector<Requirement> requirements =
+        RequirementsParser::parseDirectories(
+            {RequirementRoot{root},
+             RequirementRoot{QDir(root).filePath(
+                 QStringLiteral("DevelopmentProcess/requirements"))}},
+            &skipped);
+
+    QVERIFY(requirements.isEmpty());
+    QCOMPARE(skipped.size(), 1);
+    QVERIFY2(skipped.first().path.endsWith(QStringLiteral("REQ-SW-PL-902-dash.md")),
+             qPrintable(skipped.first().path));
+}
+
+void TestParser::tickNumberedCriterion_becomesCheckboxWithNumber()
+{
+    // REQ-SW-PL-111: the manager draws a checkbox for every criterion, but the
+    // tick used to count only `- [` lines, so a numbered criterion either did
+    // nothing or rewrote a different one. The fix keeps the number visible and
+    // writes a bullet the parser already counts inside the section.
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString activeDir = QDir(temp.path())
+                                  .filePath(QStringLiteral("DevelopmentProcess/requirements/active"));
+    const QString path = writeFixture(
+        activeDir, QStringLiteral("REQ-SW-PL-911-numbered.md"),
+        QStringLiteral(
+            "# REQ-SW-PL-911: Numbered criteria\n\n"
+            "- **Статус:** ACTIVE\n\n"
+            "## Накратко\n\nФикстура.\n\n"
+            "## Как ще разберем, че работи\n\n"
+            "1. Първи критерий.\n"
+            "2. Втори критерий.\n"));
+    QVERIFY(!path.isEmpty());
+
+    QVector<Requirement> parsed = RequirementsParser::parseDirectory(temp.path());
+    const Requirement *found = findRequirement(parsed, QStringLiteral("REQ-SW-PL-911"));
+    QVERIFY2(found, "the numbered fixture must parse");
+    QCOMPARE(found->acceptanceCriteria.size(), 2);
+    QVERIFY(!found->criteriaDone.at(0));
+    QVERIFY(!found->criteriaDone.at(1));
+
+    Requirement req = *found;
+    RequirementsParser::setCriterionChecked(req, 1, true);
+    QVERIFY(req.criteriaDone.at(1));
+    QVERIFY2(req.rawContent.contains(QStringLiteral("- [x] 2. Втори критерий.")),
+             qPrintable(req.rawContent));
+    QVERIFY2(req.rawContent.contains(QStringLiteral("\n1. Първи критерий.\n")),
+             "the criterion before it must not move");
+    QVERIFY(RequirementsParser::writeRequirement(req));
+
+    parsed = RequirementsParser::parseDirectory(temp.path());
+    found = findRequirement(parsed, QStringLiteral("REQ-SW-PL-911"));
+    QVERIFY(found);
+    QCOMPARE(found->acceptanceCriteria.size(), 2);
+    QVERIFY(!found->criteriaDone.at(0));
+    QVERIFY(found->criteriaDone.at(1));
+    // The number stays part of the visible text.
+    QCOMPARE(found->acceptanceCriteria.at(1), QStringLiteral("2. Втори критерий."));
+    // AC4: the counter reads the same vector, so one of two is done.
+    QCOMPARE(found->criteriaDone.count(true), 1);
+
+    // Untick returns it to an OPEN bullet, number still visible.
+    req = *found;
+    RequirementsParser::setCriterionChecked(req, 1, false);
+    QVERIFY(!req.criteriaDone.at(1));
+    QVERIFY2(req.rawContent.contains(QStringLiteral("- [ ] 2. Втори критерий.")),
+             qPrintable(req.rawContent));
+    QVERIFY(RequirementsParser::writeRequirement(req));
+
+    parsed = RequirementsParser::parseDirectory(temp.path());
+    found = findRequirement(parsed, QStringLiteral("REQ-SW-PL-911"));
+    QVERIFY(found);
+    QVERIFY(!found->criteriaDone.at(1));
+    QCOMPARE(found->criteriaDone.count(true), 0);
+}
+
+void TestParser::tickMixedCriterionForms_hitsTheRightLine()
+{
+    // REQ-SW-PL-111 R1-2 (the R1-8 scenario): a heading, a table row and a
+    // bullet come BEFORE the numbered criterion. The tick must land on the
+    // numbered line, not on the index-th `- [` line.
+    QTemporaryDir temp;
+    QVERIFY(temp.isValid());
+    const QString activeDir = QDir(temp.path())
+                                  .filePath(QStringLiteral("DevelopmentProcess/requirements/active"));
+    const QString path = writeFixture(
+        activeDir, QStringLiteral("REQ-SW-PL-912-mixed.md"),
+        QStringLiteral(
+            "# REQ-SW-PL-912: Mixed criteria\n\n"
+            "- **Статус:** ACTIVE\n\n"
+            "## Накратко\n\nФикстура.\n\n"
+            "## Как ще разберем, че работи\n\n"
+            "### [ ] AC1 — Заглавен критерий\n\n"
+            "| 2 | Табличен критерий | ☐ |\n"
+            "|---|---|---|\n\n"
+            "- [ ] Точков критерий\n\n"
+            "1. Номериран критерий.\n"));
+    QVERIFY(!path.isEmpty());
+
+    QVector<Requirement> parsed = RequirementsParser::parseDirectory(temp.path());
+    const Requirement *found = findRequirement(parsed, QStringLiteral("REQ-SW-PL-912"));
+    QVERIFY2(found, "the mixed fixture must parse");
+    QCOMPARE(found->acceptanceCriteria.size(), 4);
+
+    // Index 3 is the numbered line: heading, table and bullet come first.
+    Requirement req = *found;
+    RequirementsParser::setCriterionChecked(req, 3, true);
+    QVERIFY2(req.rawContent.contains(QStringLiteral("- [x] 1. Номериран критерий.")),
+             qPrintable(req.rawContent));
+    QVERIFY2(req.rawContent.contains(QStringLiteral("### [ ] AC1 — Заглавен критерий")),
+             "the heading must not be rewritten");
+    QVERIFY2(req.rawContent.contains(QStringLiteral("| 2 | Табличен критерий | ☐ |")),
+             "the table row must not be rewritten");
+    QVERIFY2(req.rawContent.contains(QStringLiteral("- [ ] Точков критерий")),
+             "the bullet before it must not be rewritten");
+    QVERIFY(RequirementsParser::writeRequirement(req));
+
+    parsed = RequirementsParser::parseDirectory(temp.path());
+    found = findRequirement(parsed, QStringLiteral("REQ-SW-PL-912"));
+    QVERIFY(found);
+    QCOMPARE(found->criteriaDone.size(), 4);
+    QVERIFY(!found->criteriaDone.at(0));
+    QVERIFY(!found->criteriaDone.at(1));
+    QVERIFY(!found->criteriaDone.at(2));
+    QVERIFY(found->criteriaDone.at(3));
+    QCOMPARE(found->acceptanceCriteria.at(3), QStringLiteral("1. Номериран критерий."));
+
+    // …and the bullet still ticks through the same path (no regression).
+    req = *found;
+    RequirementsParser::setCriterionChecked(req, 2, true);
+    QVERIFY2(req.rawContent.contains(QStringLiteral("- [x] Точков критерий")),
+             qPrintable(req.rawContent));
 }
 
 // No QTEST_GUILESS_MAIN here: the three test classes share one binary whose

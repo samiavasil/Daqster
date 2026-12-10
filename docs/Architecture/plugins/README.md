@@ -45,6 +45,22 @@ requirements viewer/editor. Изгледите са организирани в 
   `check_no_event_loops.cmake`; дотогава полето е „още тече“ и отказва, а редовете
   се обновяват на място, без reset на дървото.
 
+- **Едно определение за DONE (REQ-SW-PL-110):** условията са AC (само критериите
+  от секцията „Как ще разберем, че работи“), завършени зависимости (`DONE` или
+  `IMPLEMENTED` след `RequirementsValidator::normalizedStatus`, липсваща блокира
+  с ID), приемащ ревю запис, код в `develop` и зона `archive/` когато статусът е
+  `DONE`. Всичките живеят в `DoneGate`, така че действието, значката и броячът не
+  могат да се разминат; `scripts/check-req-done.sh` проверява подмножество (зона,
+  ревю, код) и го казва в изхода си.
+
+- **Пропуснати файлове (REQ-SW-PL-110):** `RequirementsParser::parseDirectory()`/
+  `parseDirectories()` приемат незадължителен `QVector<SkippedFile>*`
+  (`{path, section, reason}`); кандидат-файл (`REQ-*.md`, `DRAFT-REQ-*.md` или H1 с
+  `REQ-`), който не се чете като изискване, се събира с причина на човешки език —
+  дословно същата, която печата `validate-traceability.sh`. `RequirementsWidget`
+  показва `Файлове: X · пропуснати: K` (`rootStatusLabel`), tooltip с всеки файл и
+  `Issue` без ID в отчета, вместо да губи файла.
+
 - **Requirements** — дърво + детайли (предишен Phase 1&2 UI).
 - **Dependency Graph** — интерактивна визуализация на зависимостите:
 

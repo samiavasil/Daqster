@@ -16,6 +16,17 @@ private slots:
     void parseDirectory_descriptionDialects();
     void parseDirectory_criteriaDialects();
     void parseDirectory_criteriaHeadingBulgarian();
+    // REQ-SW-PL-110: a criterion lives in the criteria section, and a file the
+    // walk could not read is reported instead of disappearing.
+    void checkboxOutsideCriteriaSection_isProse();
+    void parseDirectory_realTree_pl089HasTenCriteria();
+    // REQ-SW-PL-111: a numbered criterion is tickable without new syntax.
+    void tickNumberedCriterion_becomesCheckboxWithNumber();
+    void tickMixedCriterionForms_hitsTheRightLine();
+    // REQ-SW-PL-110 Fix 1: a candidate file that cannot be read is reported.
+    void parseDirectory_reportsSkippedFiles();
+    void parseDirectory_skipReasonMatchesCli();
+    void parseDirectories_skippedDedupedAcrossRoots();
     void parseDirectory_nestedSubdirSection();
     void parseDirectory_traceabilityFields();
     void parseReferences_annotationWithComma();

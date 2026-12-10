@@ -31,7 +31,8 @@ QStringList DoneGate::citedPaths(const Requirement &req)
     return RequirementsValidator::citedCodePaths(req);
 }
 
-void DoneGate::evaluateLocal(Requirement &req, const QVector<RequirementRoot> &repoRoots)
+void DoneGate::evaluateLocal(Requirement &req, const QVector<RequirementRoot> &repoRoots,
+                             const QVector<Requirement> &all)
 {
     req.allCriteriaDone = !req.criteriaDone.isEmpty()
                           && !req.criteriaDone.contains(false);
@@ -51,10 +52,11 @@ void DoneGate::evaluateLocal(Requirement &req, const QVector<RequirementRoot> &r
     const bool cites = !citedPaths(req).isEmpty();
     req.codeInDevelop = !cites;   // nothing cited: nothing to verify, nothing claimed
     req.codeCheckPending = cites; // something cited: DoneGateCheck will answer
-    req.doneCandidate = isDoneCandidate(req);
+    req.doneCandidate = isDoneCandidate(req, all);
 }
 
-void DoneGate::applyCodeAnswer(Requirement &req, const CodeAnswer &answer)
+void DoneGate::applyCodeAnswer(Requirement &req, const CodeAnswer &answer,
+                               const QVector<Requirement> &all)
 {
     const QStringList cited = citedPaths(req);
     if (!answer.answered || answer.paths != cited) {
@@ -62,7 +64,7 @@ void DoneGate::applyCodeAnswer(Requirement &req, const CodeAnswer &answer)
         // cites: refusing is the only safe reading of "not known".
         req.codeInDevelop = false;
         req.codeCheckPending = !cited.isEmpty();
-        req.doneCandidate = isDoneCandidate(req);
+        req.doneCandidate = isDoneCandidate(req, all);
         return;
     }
 
@@ -87,7 +89,7 @@ void DoneGate::applyCodeAnswer(Requirement &req, const CodeAnswer &answer)
         req.missingDevelopPaths = answer.missingPaths;
         req.codeBranch = answer.branch;
     }
-    req.doneCandidate = isDoneCandidate(req);
+    req.doneCandidate = isDoneCandidate(req, all);
 }
 
 DoneGate::CodeAnswer DoneGate::codeAnswerOf(const Requirement &req)
@@ -162,10 +164,12 @@ QString DoneGate::findReviewRecord(const QVector<RequirementRoot> &repoRoots,
     return QString();
 }
 
-QStringList DoneGate::missingPreconditions(const Requirement &req)
+QStringList DoneGate::missingPreconditions(const Requirement &req,
+                                           const QVector<Requirement> &all)
 {
     QStringList missing;
     missing.append(criteriaGaps(req));
+    missing.append(dependencyGaps(req, all));
     const QString reviewGap = reviewGapFor(req);
     if (!reviewGap.isEmpty())
         missing.append(reviewGap);
@@ -189,6 +193,36 @@ QStringList DoneGate::criteriaGaps(const Requirement &req)
         gaps.append(QStringLiteral("AC%1 не е отметнат: %2")
                         .arg(QString::number(i + 1),
                              req.acceptanceCriteria.value(i).left(70)));
+    }
+    return gaps;
+}
+
+QStringList DoneGate::dependencyGaps(const Requirement &req,
+                                     const QVector<Requirement> &all)
+{
+    QStringList gaps;
+    for (const QString &depId : req.dependencies) {
+        const Requirement *target = nullptr;
+        for (const Requirement &candidate : all) {
+            if (candidate.id == depId) {
+                target = &candidate;
+                break;
+            }
+        }
+        if (!target) {
+            gaps.append(QStringLiteral("зависимостта %1 липсва").arg(depId));
+            continue;
+        }
+        // A finished dependency is DONE or IMPLEMENTED (the code is on a branch
+        // — a real state, not "not started"). The status is read with the one
+        // normaliser, so `DONE ✅` and `done` are not a life sentence; a status
+        // nobody can read is a refusal, not a pass.
+        const QString status =
+            RequirementsValidator::normalizedStatus(target->status.toUpper());
+        if (status == QStringLiteral("DONE") || status == QStringLiteral("IMPLEMENTED"))
+            continue;
+        gaps.append(QStringLiteral("зависимостта %1 не е DONE (%2)")
+                        .arg(depId, target->status));
     }
     return gaps;
 }
@@ -235,11 +269,12 @@ QString DoneGate::zoneGapFor(const Requirement &req)
     return QString();
 }
 
-bool DoneGate::isDoneCandidate(const Requirement &req)
+bool DoneGate::isDoneCandidate(const Requirement &req,
+                               const QVector<Requirement> &all)
 {
     return RequirementsValidator::normalizedStatus(req.status)
                == QStringLiteral("IMPLEMENTED")
-           && missingPreconditions(req).isEmpty();
+           && missingPreconditions(req, all).isEmpty();
 }
 
 } // namespace Daqster

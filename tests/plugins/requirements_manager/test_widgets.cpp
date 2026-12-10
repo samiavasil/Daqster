@@ -376,6 +376,12 @@ private slots:
     void doneGateRefusesAndNamesEverythingMissing();
     void doneGateRefusesReturnedVerdict();
     void doneCandidateCounterAndBadge();
+    // REQ-SW-PL-110 Fix 3: the badge and the action read the dependency rule.
+    void doneCandidateCounterHonoursDependencies();
+    // REQ-SW-PL-110 Fix 1: a candidate file that cannot be read is shown.
+    void skippedFilesShownInRootStatus();
+    // REQ-SW-PL-111: the numbered criterion has a checkbox and it writes.
+    void numberedCriteriaAreTickableInManager();
     void markDoneArchivesWithOneHistoryRow();
 };
 
@@ -1566,6 +1572,128 @@ void TestWidgets::doneCandidateCounterAndBadge()
     QCOMPARE(restore.write(before), qint64(before.size()));
     restore.close();
     QCOMPARE(readBytes(path), before);
+}
+
+void TestWidgets::numberedCriteriaAreTickableInManager()
+{
+    // REQ-SW-PL-111 AC1/AC2: a numbered criterion is drawn with a checkbox and
+    // the tick through the manager reaches the file — not a different line.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString root = makeRequirementsRoot(dir);
+    const QString activeDir =
+        QDir(root).filePath(QStringLiteral("DevelopmentProcess/requirements/active"));
+    const QString path =
+        writeRequirement(activeDir, QStringLiteral("REQ-SW-PL-911-numbered.md"),
+                         QStringLiteral(
+                             "# REQ-SW-PL-911: Numbered criteria\n\n"
+                             "- **Статус:** ACTIVE\n\n"
+                             "## Накратко\n\nФикстура.\n\n"
+                             "## Как ще разберем, че работи\n\n"
+                             "1. Първи критерий.\n"
+                             "2. Втори критерий.\n"));
+    QVERIFY(!path.isEmpty());
+
+    RequirementsWidget widget;
+    widget.openDirectory(root);
+    widget.resize(900, 700);
+    widget.show();
+    QCoreApplication::processEvents();
+
+    QTreeView *tree = widget.findChild<QTreeView *>(QStringLiteral("requirementsTree"));
+    QVERIFY(tree);
+    const QModelIndex row = viewIndexForId(tree->model(), QStringLiteral("REQ-SW-PL-911"));
+    QVERIFY2(row.isValid(), "the numbered fixture must be in the tree");
+    tree->setCurrentIndex(row);
+    QCoreApplication::processEvents();
+
+    QListWidget *criteria = widget.findChild<QListWidget *>();
+    QVERIFY2(criteria, "the criteria list must exist");
+    QCOMPARE(criteria->count(), 2);
+    for (int i = 0; i < criteria->count(); ++i)
+        QVERIFY(criteria->item(i)->flags() & Qt::ItemIsUserCheckable);
+    QCOMPARE(criteria->item(1)->checkState(), Qt::Unchecked);
+
+    // The same click path the user takes: the item changes state and the
+    // widget writes the file.
+    criteria->item(1)->setCheckState(Qt::Checked);
+    const QString text = readAll(path);
+    QVERIFY2(text.contains(QStringLiteral("- [x] 2. Втори критерий.")), qPrintable(text));
+    QVERIFY2(text.contains(QStringLiteral("\n1. Първи критерий.\n")),
+             "the other criterion must not be touched");
+}
+
+void TestWidgets::skippedFilesShownInRootStatus()
+{
+    // REQ-SW-PL-110 AC4: the count says how many files were read and how many
+    // were skipped, and the tooltip names each skipped file with its reason —
+    // the window no longer loses a file in silence.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString root = makeRequirementsRoot(dir);
+    const QString activeDir =
+        QDir(root).filePath(QStringLiteral("DevelopmentProcess/requirements/active"));
+    QVERIFY(!writeRequirement(activeDir, QStringLiteral("REQ-SW-PL-905-broken.md"),
+                              QStringLiteral("# REQ-SW-PL-905 - без двоеточие\n\n"
+                                             "- **Статус:** ACTIVE\n"))
+                 .isEmpty());
+
+    RequirementsWidget widget;
+    widget.openDirectory(root);
+
+    QLabel *status = widget.findChild<QLabel *>(QStringLiteral("rootStatusLabel"));
+    QVERIFY2(status, "the root status label must be findable by objectName");
+    QCOMPARE(status->text(), QStringLiteral("Файлове: 3 · пропуснати: 1"));
+    QVERIFY2(status->toolTip().contains(QStringLiteral("REQ-SW-PL-905-broken.md")),
+             qPrintable(status->toolTip()));
+    QVERIFY2(status->toolTip().contains(QStringLiteral("parser-conformant")),
+             qPrintable(status->toolTip()));
+}
+
+void TestWidgets::doneCandidateCounterHonoursDependencies()
+{
+    // REQ-SW-PL-110 AC18: the badge/counter and the action are one rule. A
+    // requirement whose dependency is still ACTIVE is NOT a DONE candidate,
+    // and the action's message names the dependency — before this fix only the
+    // action knew, and the counter called the row ready.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QString path;
+    const QString root = makeDoneRoot(dir, QStringLiteral("x"),
+                                      QStringLiteral("ПРИЕТО"), true, &path);
+    QVERIFY(!root.isEmpty());
+
+    // The dependency exists and is not finished.
+    const QString activeDir =
+        QDir(root).filePath(QStringLiteral("DevelopmentProcess/requirements/active"));
+    QVERIFY(!writeRequirement(activeDir, QStringLiteral("REQ-SW-PL-906-other.md"),
+                              requirementMarkdown(QStringLiteral("REQ-SW-PL-906"),
+                                                  QStringLiteral("ACTIVE")))
+                 .isEmpty());
+
+    // The requirement cites it.
+    QString text = readAll(path);
+    text.replace(QStringLiteral("- **Зависи от:** —"),
+                 QStringLiteral("- **Зависи от:** REQ-SW-PL-906"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate));
+    QCOMPARE(file.write(text.toUtf8()), qint64(text.toUtf8().size()));
+    file.close();
+
+    RequirementsWidget widget;
+    widget.openDirectory(root);
+    QVERIFY2(waitForDoneGate(widget), "the develop check must answer");
+
+    QLabel *counter = widget.findChild<QLabel *>(QStringLiteral("doneCandidateCountLabel"));
+    QVERIFY(counter);
+    QCOMPARE(counter->text(), QStringLiteral("кандидати за DONE: 0"));
+
+    const QStringList missing = widget.doneGateMessage(QStringLiteral("REQ-SW-PL-907"));
+    QCOMPARE(missing.size(), 1);
+    QVERIFY2(missing.first().contains(QStringLiteral("REQ-SW-PL-906")),
+             qPrintable(missing.first()));
+    QVERIFY(!widget.markDone(QStringLiteral("REQ-SW-PL-907"),
+                             QStringLiteral("2026-11-22")));
 }
 
 void TestWidgets::markDoneArchivesWithOneHistoryRow()

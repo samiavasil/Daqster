@@ -259,8 +259,6 @@ private:
     void rebuildWatchedPaths();
     //!< Reports a requirement whose file no longer exists by its H1 (AC7).
     void missingFile(const QString &id);
-    //!< Unfinished "Зависи от:" targets for the file (kept in the gate's list).
-    QStringList dependencyBlockers(const QString &filePath) const;
     //!< Builds the read-only "Идеи" tab (REQ-SW-PL-095).
     QWidget *createIdeasPanel();
     //!< Re-reads the idea register and hides the tab when it is empty.
@@ -330,6 +328,9 @@ private:
     QString m_baseDir;
     QStringList m_roots;                 //!< merged tree roots currently loaded
     QVector<Requirement> m_requirements; //!< FULL parsed set (validation/preview/actions)
+    QVector<SkippedFile> m_skippedFiles; //!< candidates the
+                                        //!< walk could not read (REQ-SW-PL-110);
+                                        //!< shown next to the count, never dropped
     QVector<Requirement> m_filtered;     //!< subset feeding model/graph/matrix
     QVector<RequirementsValidator::Issue> m_validationIssues;
     int m_currentIndex; //!< index into m_requirements; -1 when none selected
