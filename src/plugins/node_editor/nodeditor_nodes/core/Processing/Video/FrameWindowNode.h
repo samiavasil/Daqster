@@ -19,10 +19,12 @@ class QWidget;
  * @brief Input-side video sampling: publishes the last N frames as one block
  * (REQ-SW-PL-086).
  *
- * Accepts VideoFrameData on port 0 and emits FrameWindowData on port 0. The
- * node keeps a sliding window of the last `window` frames (2…32) together with
- * their arrival timestamps, so an omni/vision consumer receives the whole
- * window in one call instead of collecting frames itself.
+ * Accepts VideoFrameData on port 0 and emits one Array<VideoFrameData>
+ * ("array:video-frame", FrameWindowData is a thin alias of ArrayData since
+ * REQ-SW-PL-112) on port 0. The node keeps a sliding window of the last
+ * `window` frames (2…32) together with their arrival timestamps, so an
+ * omni/vision consumer receives the whole window in one call instead of
+ * collecting frames itself.
  *
  * Emit modes:
  *   - Full:       emit only once `window` frames are collected, then keep

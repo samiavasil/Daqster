@@ -55,6 +55,8 @@ nodeditor_nodes/
 │       ├── FrameSamplerNode.{h,cpp}      # Ресемплер (every-N / max-fps, REQ-SW-PL-030)
 │       ├── FrameWindowNode.{h,cpp}       # Прозорец от кадри (full/everyFrame/interval, REQ-SW-PL-086)
 │       └── OpenCVTransforms.cpp          # Само при HAVE_OPENCV
+│   ├── Generic/                          # Генеричен контейнер (REQ-SW-PL-112)
+│   │   └── ArrayCollectorNode.{h,cpp}    # N елемента от тип T → Array<T> (sliding/chunk/interval)
 │   ├── Gamepad/                          # Gamepad input source (REQ-SW-PL-042)
 │   │   ├── GamepadEngine.{h,cpp}         # Linux joystick API wrapper
 │   │   ├── GamepadModel.{h,cpp}          # Source node model (SampledData domain="gamepad")
@@ -149,6 +151,7 @@ NodeditorNodesCoreObject → INodeProvider
         registry.registerModel<CustomShaderNode>("Processing/Video")  // runtime GLSL (REQ-SW-PL-029)
         registry.registerModel<FrameSamplerNode>("Processing/Video")
         registry.registerModel<FrameWindowNode>("Processing/Video")   // прозорец от кадри (REQ-SW-PL-086)
+        registry.registerModel<ArrayCollectorNode>("Processing/General") // N елемента → Array<T> (REQ-SW-PL-112)
         // Файл I/O
         registry.registerModel<FilePlaybackModel>("Sources/File")     // cross-platform (REQ-SW-PL-043)
         registry.registerModel<FileRecordModel>("Sinks/File")         // cross-platform (REQ-SW-PL-043)
@@ -237,6 +240,7 @@ throttle (`DisplayRefreshDriver`) и общия `ComputePool` (REQ-SW-PL-039); �
 | CustomShaderNode | Processing/Video | GPU-only runtime GLSL нод — Shadertoy-style `mainImage` contract, GLSL редактор + compile + error log + uniform контроли, port 0 in/out `VideoFrameData`, изисква хардуерен GL (REQ-SW-PL-029) |
 | FrameSamplerNode | Processing/Video | Ресемплиране на `VideoFrameData` — всеки N-ти кадър или max FPS, zero-copy passthrough (REQ-SW-PL-030) |
 | FrameWindowNode | Processing/Video | Входно семплиране — пази последните N кадъра (`window` 2…32) и ги публикува като един `FrameWindowData` блок, режими `full` / `everyFrame` / `interval`, zero-copy (REQ-SW-PL-086) |
+| ArrayCollectorNode | Processing/General | Генеричен ограничен колектор — N елемента от тип `T` → един `ArrayData` (`array:<T>`), режими `sliding` / `chunk` / `interval`, размер 1…64, zero-copy, броячи (REQ-SW-PL-112) |
 
 Всички Video нодове обменят данни от публичните shared NodeDataTypes (REQ-SW-PL-013). Източниковите нодове (`CameraSourceNode`, `VideoFileSourceNode`, `StreamSourceNode`) имат port 0 `VideoFrameData` ("video-frame", zero-copy); видео source-ите имат и port 1 `SampledData` (audio, appended last — REQ-SW-PL-022 AC 8). `VideoOutputNode` приема `VideoFrameData` и го дисплейва през GPU (вж. „Qt6 in-scene toggle" по-долу; Qt5: detached GL blit прозорец при `DAQSTER_GL_BLIT=1`). **Единственият *поточен* frame тип е `VideoFrameData`** — CPU обработката ползва lazy `VideoFrameData::asImage()` кеша. Отделно от него има `ImageData` (`"image"` / `"Image"`, един кадър, не поток; REQ-SW-PL-080) за генерирани/записани картинки: пренася се по `shared_ptr`, достъпът е по `const QImage&` и носи метаданни за възпроизводимост — той **не** е видео кадър и не се приема от тези нодове.
 
@@ -386,24 +390,56 @@ CPU ефектите. Стари saved графи с `"VideoTransform"` registry
 
 `FrameWindowNode` е входното семплиране: omni/vision нодът **не събира кадри
 сам**, а получава цял прозорец наведнъж. Вход port 0 `VideoFrameData`, изход
-port 0 `FrameWindowData` (`"frame-window"`).
+port 0 `Array<VideoFrameData>` (`"array:video-frame"`; `FrameWindowData` е тънък
+алиас на `ArrayData`, REQ-SW-PL-112).
 
 - **Прозорец:** последните `window` кадъра (2…32, по подразбиране 4) с техните
-  arrival timestamps (`Item { frame, timestampMs }`).
+  arrival timestamps (`ArrayData::Item { shared_ptr<NodeData>, timestampMs }`).
 - **Режими (`emitMode`):** `full` — emit само когато прозорецът се напълни, после
   плъзга и emit-ва на всеки нов кадър; `everyFrame` — emit на всеки кадър (и
   частичен прозорец); `interval` — най-много веднъж на `intervalMs` (по
   подразбиране 1000 ms; първият кадър emit-ва веднага).
-- **Zero-copy:** `FrameWindowData::Item::frame` е **същият**
+- **Zero-copy:** `ArrayData::Item::data` е **същият**
   `std::shared_ptr<VideoFrameData>`, който източникът е произвел — без копие на
   пиксели и без `asImage()`.
 - **Null вход:** изчиства прозореца и emit-ва `dataInvalidated(0)`.
-- **Типът:** header-only `src/plugins/common/NodeDataTypes/FrameWindowData.h`
-  (`items()`, `isEmpty()`, `count()`, `firstTimestampMs()`, `lastTimestampMs()`);
+- **Типът:** `src/plugins/common/NodeDataTypes/FrameWindowData.h` е `using
+  FrameWindowData = ArrayData;` (един контейнерен договор, не два);
+  `items()`, `isEmpty()`, `count()`, `firstTimestampMs()`, `lastTimestampMs()`;
   копирането е изтрито, преносът е по `shared_ptr`.
 - **Persist:** `emitMode`, `window`, `intervalMs` в `save()`/`load()`.
 - **Widget:** `FrameWindowWidget` (GUI плъгина) — mode combo + два QSpinBox-а;
   моделът е widget-free (REQ-SW-PL-051).
+
+### ArrayData и ArrayCollectorNode — генеричен контейнер (REQ-SW-PL-112)
+
+Публичният типизиран контейнер `ArrayData` (`src/plugins/common/NodeDataTypes/ArrayData.h`,
+канонично в QtNodesCore `include/QtNodes/internal/ArrayData.hpp`) обобщава
+`FrameWindowData` (вече тънък `using` алиас): носи `elementType` +
+`QVector<Item{shared_ptr<NodeData>, timestampMs}>`, ограничен размер и zero-copy
+(само shared_ptr броячи). Типът е
+елементо-типизиран: `"array:<elementTypeId>"` (напр. `"array:video-frame"`,
+`"array:image"`), така че `Array<video-frame>` не може да се върже към `Array<image>`.
+
+- **Auto-wrap в графа:** `connectionPossible()` допуска изход `T` → вход `Array<T>`
+  (същият елементен тип), а при доставка (`addConnection` и `onOutPortDataUpdated`)
+  графът опакова скалара в `ArrayData` с 1 елемент. Обратното `Array<T>` → `T` е
+  забранено. Така `VideoFrameData` източник се закача директно към вход
+  `array:video-frame` без междинен нод; N кадъра минават през колектора.
+- **`ArrayCollectorNode`** (`Processing/General`): вход `T`, изход `Array<T>`;
+  `size` 1…64 (по подразбиране 4), `mode`:
+  - `sliding` (по подразбиране) — пази последните N; излъчва при запълване и на
+    всеки нов елемент (drop-oldest, bounded);
+  - `chunk` — събира N → излъчва веднъж → изчиства;
+  - `interval` — най-много веднъж на `intervalMs` (първият елемент излъчва
+    веднъж, после gate-ът се отваря след интервала), буферът пак се плъзга.
+  Елементният тип е `elementTypeId`/`elementTypeName` (по подразбиране
+  `video-frame` / `Video Frame`) и се сменя с `onElementTypeChanged()`/`load()`.
+- **Наблюдаемост (IDEA-003):** `collectedCount()`, `emittedCount()`,
+  `droppedCount()`, `bufferedCount()`; буферът никога не расте над `size` и
+  бавен консуматор не блокира източника.
+- **Null/грешен тип вход:** изчиства буфера и излъчва `dataInvalidated(0)`.
+- **Persist:** `elementTypeId`, `elementTypeName`, `size`, `mode`, `intervalMs`.
 
 ## AudioSource — SampledData миграция (REQ-SW-PL-024)
 

@@ -31,6 +31,7 @@
 | `Sinks/File` | `FileRecordModel` |
 | `Sinks/Network` | `NetworkSinkModel` |
 | `Processing/Video` | `VideoEffectNode`, `CustomShaderNode`, `FrameSamplerNode`, `FrameWindowNode`³ |
+| `Processing/General` | `ArrayCollectorNode`⁴ |
 | `Displays/DAQ` | `DaqDisplayNode`, `GenericDisplayNode`², `AudioDisplayModelObsolete`, `AudioDisplayAlias`² |
 | `Routing` | `DemuxNodeObsolete`, `MuxNodeObsolete` (+ alias-и `DemuxNode`/`MuxNode`) |
 | `Obsolete` | `AudioSourceDataModelObsolete` |
@@ -41,13 +42,23 @@
 `HAVE_JACK_DETECT` (Jack Detect). Повечето са Linux-only (`if(NOT WIN32)`).
 
 ³ **`FrameWindowNode`** (REQ-SW-PL-086) е входно семплиране: пази последните N
-`VideoFrameData` и ги публикува като един `FrameWindowData` блок (`"frame-window"`),
-за да не събира кадри сам omni/vision консуматорът.
+`VideoFrameData` и ги публикува като един `Array<VideoFrameData>` блок
+(`"array:video-frame"`; `FrameWindowData` е тънък алиас на `ArrayData` от
+REQ-SW-PL-112), за да не събира кадри сам omni/vision консуматорът.
+
+⁴ **`ArrayCollectorNode`** (REQ-SW-PL-112) е генеричният ограничен колектор: събира
+до `size` (1…64) елемента от избран тип `T` и ги публикува като един `ArrayData`
+(`"array:<T>"`, напр. `"array:video-frame"`). Режими `sliding` (по подразбиране —
+пази последните N), `chunk` (събери N → излъчи → изчисти) и `interval`; `size`,
+`mode`, `intervalMs`, `elementTypeId` в `save()`/`load()`. Графът позволява
+`T → Array<T>` (auto-wrap на 1 елемент при доставка), но не и обратното —
+затова `VideoFrameData` източник може да се върже директно към вход
+`array:video-frame` без междинен нод.
 
 ² **Legacy alias** — тънък наследник само с override на `name()` (напр. `GenericDisplay`,
 `AudioDisplay`, `DemuxNode`, `MuxNode`), за да отварят стари записани `.flow` сцени.
 
-> **Брой регистрации:** `registerNodes()` прави **27 безусловни + 6 условни = до 33**
+> **Брой регистрации:** `registerNodes()` прави **28 безусловни + 6 условни = до 34**
 > `registerModel<>()` извиквания. (По-стари версии на този документ казваха „21" —
 > невярно.)
 
