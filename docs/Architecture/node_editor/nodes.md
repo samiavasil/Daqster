@@ -47,13 +47,15 @@
 REQ-SW-PL-112), за да не събира кадри сам omni/vision консуматорът.
 
 ⁴ **`ArrayCollectorNode`** (REQ-SW-PL-112) е генеричният ограничен колектор: събира
-до `size` (1…64) елемента от избран тип `T` и ги публикува като един `ArrayData`
-(`"array:<T>"`, напр. `"array:video-frame"`). Режими `sliding` (по подразбиране —
+до `size` (1…64) елемента от тип `T`, latch-нат от първия пристигнал елемент
+(или избран явно) и публикува един `ArrayData` (`"array:<T>"`, напр.
+`"array:video-frame"`, с `maxItems() == size`). Режими `sliding` (по подразбиране —
 пази последните N), `chunk` (събери N → излъчи → изчисти) и `interval`; `size`,
-`mode`, `intervalMs`, `elementTypeId` в `save()`/`load()`. Графът позволява
+`mode`, `intervalMs`, `elementTypeId` в `save()`/`load()`. `Daqster::ArrayGraphModel`
+(наследник на `QtNodes::DataFlowGraphModel` в публичното repo) позволява
 `T → Array<T>` (auto-wrap на 1 елемент при доставка), но не и обратното —
 затова `VideoFrameData` източник може да се върже директно към вход
-`array:video-frame` без междинен нод.
+`array:video-frame` без междинен нод. Подмодулът `nodeeditor` остава непроменен.
 
 ² **Legacy alias** — тънък наследник само с override на `name()` (напр. `GenericDisplay`,
 `AudioDisplay`, `DemuxNode`, `MuxNode`), за да отварят стари записани `.flow` сцени.

@@ -13,6 +13,7 @@
 #include <memory>
 
 using QtNodes::NodeData;
+using QtNodes::NodeDataType;
 using QtNodes::PortIndex;
 using QtNodes::PortType;
 
@@ -26,6 +27,15 @@ std::shared_ptr<VideoFrameData> makeFrame(int tint = 0)
     if (!frame.isValid())
         return nullptr;
     return std::make_shared<VideoFrameData>(frame);
+}
+
+/// Explicitly configures a video-frame collector for tests that feed frames.
+/// A freshly constructed ArrayCollectorNode is untyped and latches on the
+/// first arriving element (elementTypeLatchesOnFirstElement).
+void configureVideoCollector(ArrayCollectorNode &node)
+{
+    const NodeDataType type = VideoFrameData().type();
+    node.onElementTypeChanged(type.id, type.name);
 }
 
 std::shared_ptr<ArrayData> lastArray(ArrayCollectorNode &node)
@@ -49,6 +59,14 @@ void TestArrayCollectorNode::portsAndDataTypes()
     QCOMPARE(node.nPorts(PortType::Out), 1u);
     QCOMPARE(node.nPorts(PortType::None), 0u);
 
+    // Untyped before the latch: empty in-port id accepts the first scalar,
+    // and the out-port becomes Array<T> once the type is latched.
+    QVERIFY(node.elementTypeId().isEmpty());
+    QVERIFY(node.dataType(PortType::In, 0).id.isEmpty());
+    QVERIFY(node.dataType(PortType::Out, 0).id.isEmpty());
+
+    node.onElementTypeChanged(QStringLiteral("video-frame"),
+                              QStringLiteral("Video Frame"));
     QCOMPARE(node.dataType(PortType::In, 0).id, QStringLiteral("video-frame"));
     QCOMPARE(node.dataType(PortType::Out, 0).id, QStringLiteral("array:video-frame"));
     QCOMPARE(node.dataType(PortType::Out, 0).name, QStringLiteral("Array<Video Frame>"));
@@ -60,10 +78,37 @@ void TestArrayCollectorNode::defaults()
     QCOMPARE(node.mode(), ArrayCollectorNode::Mode::Sliding);
     QCOMPARE(node.arraySize(), 4);
     QCOMPARE(node.intervalMs(), 1000);
-    QCOMPARE(node.elementTypeId(), QStringLiteral("video-frame"));
+    QVERIFY(node.elementTypeId().isEmpty());
     QCOMPARE(node.collectedCount(), 0);
     QCOMPARE(node.emittedCount(), 0);
     QCOMPARE(node.droppedCount(), 0);
+}
+
+void TestArrayCollectorNode::elementTypeLatchesOnFirstElement()
+{
+    ArrayCollectorNode node;
+    node.onSizeChanged(2);
+
+    QSignalSpy requested(&node, &QtNodes::NodeDelegateModel::requestNodeUpdate);
+    QSignalSpy params(&node, &ArrayCollectorNode::paramsChanged);
+
+    node.setInData(text(QStringLiteral("first")), 0);
+
+    QCOMPARE(requested.count(), 1);
+    QCOMPARE(params.count(), 1);
+    QCOMPARE(node.elementTypeId(), QStringLiteral("text"));
+    QCOMPARE(node.elementTypeName(), QStringLiteral("Text"));
+    QCOMPARE(node.dataType(PortType::In, 0).id, QStringLiteral("text"));
+    QCOMPARE(node.dataType(PortType::Out, 0).id, QStringLiteral("array:text"));
+    QCOMPARE(node.dataType(PortType::Out, 0).name, QStringLiteral("Array<Text>"));
+
+    node.setInData(text(QStringLiteral("second")), 0);
+    auto array = lastArray(node);
+    QVERIFY(array);
+    QCOMPARE(array->type().id, QStringLiteral("array:text"));
+    QCOMPARE(array->elementTypeId(), QStringLiteral("text"));
+    QCOMPARE(array->maxItems(), 2);
+    QCOMPARE(array->count(), 2);
 }
 
 void TestArrayCollectorNode::embeddedWidgetIsNull()
@@ -84,6 +129,7 @@ void TestArrayCollectorNode::nameAndCaption()
 void TestArrayCollectorNode::slidingModePublishesWhenFullThenEveryElement()
 {
     ArrayCollectorNode node;
+    configureVideoCollector(node);
     node.onSizeChanged(3);
     node.onModeChanged(static_cast<int>(ArrayCollectorNode::Mode::Sliding));
 
@@ -99,6 +145,7 @@ void TestArrayCollectorNode::slidingModePublishesWhenFullThenEveryElement()
     auto window = lastArray(node);
     QVERIFY(window);
     QCOMPARE(window->count(), 3);
+    QCOMPARE(window->maxItems(), 3);
 
     // After the buffer fills it keeps sliding and publishes on every element.
     node.setInData(makeFrame(3), 0);
@@ -111,6 +158,7 @@ void TestArrayCollectorNode::slidingModePublishesWhenFullThenEveryElement()
 void TestArrayCollectorNode::slidingBufferNeverGrowsBeyondSize()
 {
     ArrayCollectorNode node;
+    configureVideoCollector(node);
     node.onSizeChanged(4);
     node.onModeChanged(static_cast<int>(ArrayCollectorNode::Mode::Sliding));
 
@@ -130,6 +178,7 @@ void TestArrayCollectorNode::slidingBufferNeverGrowsBeyondSize()
 void TestArrayCollectorNode::chunkModeEmitsThenClears()
 {
     ArrayCollectorNode node;
+    configureVideoCollector(node);
     node.onSizeChanged(2);
     node.onModeChanged(static_cast<int>(ArrayCollectorNode::Mode::Chunk));
 
@@ -158,6 +207,7 @@ void TestArrayCollectorNode::chunkModeEmitsThenClears()
 void TestArrayCollectorNode::intervalModeEmitsAtMostOncePerInterval()
 {
     ArrayCollectorNode node;
+    configureVideoCollector(node);
     node.onSizeChanged(4);
     node.onIntervalMsChanged(10000); // long interval: nothing else can pass
     node.onModeChanged(static_cast<int>(ArrayCollectorNode::Mode::Interval));
@@ -180,6 +230,7 @@ void TestArrayCollectorNode::intervalModeEmitsAtMostOncePerInterval()
 void TestArrayCollectorNode::itemsShareTheInputSharedPointers()
 {
     ArrayCollectorNode node;
+    configureVideoCollector(node);
     node.onSizeChanged(2);
     node.onModeChanged(static_cast<int>(ArrayCollectorNode::Mode::Sliding));
 
@@ -200,6 +251,7 @@ void TestArrayCollectorNode::itemsShareTheInputSharedPointers()
 void TestArrayCollectorNode::countersExposeCollectedEmittedDropped()
 {
     ArrayCollectorNode node;
+    configureVideoCollector(node);
     node.onSizeChanged(3);
     node.onModeChanged(static_cast<int>(ArrayCollectorNode::Mode::Sliding));
 
@@ -216,6 +268,7 @@ void TestArrayCollectorNode::countersExposeCollectedEmittedDropped()
 void TestArrayCollectorNode::nullInputClearsBufferAndInvalidates()
 {
     ArrayCollectorNode node;
+    configureVideoCollector(node);
     node.onSizeChanged(4);
     node.onModeChanged(static_cast<int>(ArrayCollectorNode::Mode::Sliding));
     node.setInData(makeFrame(0), 0);
@@ -231,7 +284,8 @@ void TestArrayCollectorNode::nullInputClearsBufferAndInvalidates()
 
 void TestArrayCollectorNode::wrongElementTypeClearsBufferAndInvalidates()
 {
-    ArrayCollectorNode node; // video-frame by default
+    ArrayCollectorNode node;
+    configureVideoCollector(node); // explicitly video-frame
     node.setInData(makeFrame(0), 0);
 
     QSignalSpy invalidated(&node, &QtNodes::NodeDelegateModel::dataInvalidated);
@@ -269,6 +323,7 @@ void TestArrayCollectorNode::elementTypeCanBeChanged()
 void TestArrayCollectorNode::sizeChangeClampsAndTrims()
 {
     ArrayCollectorNode node;
+    configureVideoCollector(node);
     node.onSizeChanged(0);
     QCOMPARE(node.arraySize(), 1);
     node.onSizeChanged(1000);
@@ -310,6 +365,21 @@ void TestArrayCollectorNode::saveLoadRoundTrip()
     QCOMPARE(restored.intervalMs(), 250);
     QCOMPARE(restored.mode(), ArrayCollectorNode::Mode::Chunk);
     QCOMPARE(restored.dataType(PortType::Out, 0).id, QStringLiteral("array:image"));
+}
+
+void TestArrayCollectorNode::untypedSaveKeepsLatchOnLoad()
+{
+    ArrayCollectorNode node;
+    node.onSizeChanged(3);
+    const QJsonObject saved = node.save();
+    QVERIFY(saved.value(QStringLiteral("elementTypeId")).toString().isEmpty());
+
+    ArrayCollectorNode restored;
+    restored.load(saved);
+    QVERIFY(restored.elementTypeId().isEmpty());
+    restored.setInData(text(QStringLiteral("hello")), 0);
+    QCOMPARE(restored.elementTypeId(), QStringLiteral("text"));
+    QCOMPARE(restored.dataType(PortType::Out, 0).id, QStringLiteral("array:text"));
 }
 
 void TestArrayCollectorNode::paramsChangedEmittedOnLoad()

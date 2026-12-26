@@ -21,11 +21,12 @@ class QWidget;
  * (REQ-SW-PL-112).
  *
  * Unlike FrameWindowNode (which is the video-specific predecessor), this node
- * is element-type agnostic: the element type is configured (`elementTypeId` /
- * `elementTypeName`, default video-frame so the common video case works out of
- * the box), and the output type is `array:<elementTypeId>` (ArrayData). The
- * size `N` and the overflow policy are node parameters, not type parameters,
- * and are persisted in the .flow file.
+ * is element-type agnostic: when created without an explicit type it latches
+ * the type of the FIRST element that arrives (`elementTypeId` /
+ * `elementTypeName` can also be chosen explicitly and persisted), and the
+ * output type is `array:<elementTypeId>` (ArrayData). The size `N` and the
+ * overflow policy are node parameters, not type parameters, and are persisted
+ * in the .flow file.
  *
  * Modes:
  *   - Sliding (default): keep the last N elements; publish once the buffer is

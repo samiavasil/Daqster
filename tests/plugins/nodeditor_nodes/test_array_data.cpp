@@ -94,6 +94,40 @@ void TestArrayData::helpersRecognizeArrayTypes()
     QVERIFY(ArrayData::elementTypeIdFromArrayTypeId(scalarType.id).isEmpty());
 }
 
+void TestArrayData::maxItemsAndElementTypeIdAreExposed()
+{
+    const NodeDataType element = TextData().type();
+    const ArrayData container(element, 8);
+
+    QCOMPARE(container.elementTypeId(), QStringLiteral("text"));
+    QCOMPARE(container.maxItems(), 8);
+    QCOMPARE(container.type().id, QStringLiteral("array:text"));
+
+    // A 1-element auto-wrap reports capacity 1.
+    auto wrapped = ArrayData::wrap(std::make_shared<TextData>(QStringLiteral("x")));
+    QCOMPARE(wrapped->maxItems(), 1);
+    QCOMPARE(wrapped->elementTypeId(), QStringLiteral("text"));
+}
+
+void TestArrayData::maxItemsDropsOldestItems()
+{
+    auto first = std::make_shared<TextData>(QStringLiteral("one"));
+    auto second = std::make_shared<TextData>(QStringLiteral("two"));
+    auto third = std::make_shared<TextData>(QStringLiteral("three"));
+    QVector<ArrayItem> items;
+    items.push_back(ArrayItem{first, 1});
+    items.push_back(ArrayItem{second, 2});
+    items.push_back(ArrayItem{third, 3});
+
+    const ArrayData container(TextData().type(), items, 2);
+    QCOMPARE(container.maxItems(), 2);
+    QCOMPARE(container.count(), 2);
+    QCOMPARE(container.firstTimestampMs(), qint64(2));
+    QCOMPARE(container.lastTimestampMs(), qint64(3));
+    QCOMPARE(std::dynamic_pointer_cast<TextData>(container.items().first().data)->text(),
+             QStringLiteral("two"));
+}
+
 void TestArrayData::containerIsNotCopyable()
 {
     static_assert(!std::is_copy_constructible<ArrayData>::value,

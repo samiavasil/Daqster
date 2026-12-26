@@ -10,6 +10,7 @@
 #include <Sources/Video/VideoFileSourceNode.h>
 #include <Processing/Video/FrameSamplerNode.h>
 #include <Processing/Video/FrameWindowNode.h>
+#include <Processing/Generic/ArrayCollectorNode.h>
 #include <Processing/Video/CustomShaderNode.h>
 #include <Processing/Video/VideoEffectNode.h>
 #include <Sinks/Video/VideoOutputNode.h>
@@ -82,6 +83,7 @@
 #include "Sources/Video/VideoFileSourceWidget.h"
 #include "Processing/Video/FrameSamplerWidget.h"
 #include "Processing/Video/FrameWindowWidget.h"
+#include "Processing/Generic/ArrayCollectorWidget.h"
 #include "Processing/Video/CustomShaderWidget.h"
 #include "Processing/Video/VideoEffectWidget.h"
 #include "Sinks/Video/VideoOutputUi.h"
@@ -451,6 +453,26 @@ void registerDefaultWidgetCreators(NodeWidgetFactory* factory)
                          m, &FrameWindowNode::onIntervalMsChanged);
         QObject::connect(m, &FrameWindowNode::paramsChanged,
                          widget, &FrameWindowWidget::setParams);
+        return widget;
+    });
+
+    // ArrayCollector (REQ-SW-PL-112)
+    factory->registerWidgetCreator("ArrayCollector", [](QtNodes::NodeDelegateModel* model) -> QWidget* {
+        auto* m = safeCast<ArrayCollectorNode>(model, "ArrayCollector");
+        if (!m) return nullptr;
+        auto* widget = new ArrayCollectorWidget();
+        widget->setParams(static_cast<int>(m->mode()), m->arraySize(), m->intervalMs(),
+                          m->elementTypeId(), m->elementTypeName());
+        QObject::connect(widget, &ArrayCollectorWidget::modeChanged,
+                         m, &ArrayCollectorNode::onModeChanged);
+        QObject::connect(widget, &ArrayCollectorWidget::sizeChanged,
+                         m, &ArrayCollectorNode::onSizeChanged);
+        QObject::connect(widget, &ArrayCollectorWidget::intervalMsChanged,
+                         m, &ArrayCollectorNode::onIntervalMsChanged);
+        QObject::connect(widget, &ArrayCollectorWidget::elementTypeChanged,
+                         m, &ArrayCollectorNode::onElementTypeChanged);
+        QObject::connect(m, &ArrayCollectorNode::paramsChanged,
+                         widget, &ArrayCollectorWidget::setParams);
         return widget;
     });
 

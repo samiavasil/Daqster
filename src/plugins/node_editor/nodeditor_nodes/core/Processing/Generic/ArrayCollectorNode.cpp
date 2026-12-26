@@ -1,7 +1,5 @@
 #include "ArrayCollectorNode.h"
 
-#include "NodeDataTypes/VideoFrameData.h"
-
 #include <algorithm>
 
 using QtNodes::NodeData;
@@ -40,10 +38,10 @@ ArrayCollectorNode::Mode modeFromString(const QString &mode)
 
 ArrayCollectorNode::ArrayCollectorNode()
 {
-    // Default element type: video-frame, so the common video-collection case
-    // (VideoFrameData -> Array<VideoFrameData> for an omni model) works out of
-    // the box. Other types are chosen through onElementTypeChanged()/load().
-    m_elementType = VideoFrameData().type();
+    // Untyped by default: the element type latches on the first arriving
+    // element (or is chosen explicitly via onElementTypeChanged()/load()).
+    // Hardcoding a default would make the latch unreachable and force every
+    // non-video flow to configure a type.
     m_clock.start();
     Q_EMIT paramsChanged(static_cast<int>(m_mode),
                          m_size,
@@ -67,11 +65,19 @@ QJsonObject ArrayCollectorNode::save() const
 
 void ArrayCollectorNode::load(QJsonObject const &p)
 {
-    const QString id = p.value(QStringLiteral("elementTypeId")).toString(m_elementType.id);
-    const QString name = p.value(QStringLiteral("elementTypeName")).toString();
-    if (!id.isEmpty()) {
+    // An explicit (non-empty) elementTypeId configures the type; an empty
+    // value (or a missing key on a freshly created node) leaves the node
+    // untyped so the first arriving element latches the type (AC4).
+    const QJsonValue storedId = p.value(QStringLiteral("elementTypeId"));
+    if (storedId.isString() && !storedId.toString().isEmpty()) {
+        const QString id = storedId.toString();
+        const QString name = p.value(QStringLiteral("elementTypeName")).toString();
         m_elementType.id = id;
         m_elementType.name = name.isEmpty() ? id : name;
+    } else if (storedId.isString()) {
+        m_elementType = NodeDataType{};
+        m_items.clear();
+        m_output.reset();
     }
 
     m_mode = modeFromString(p.value(QStringLiteral("mode")).toString());
@@ -220,10 +226,10 @@ void ArrayCollectorNode::onIntervalMsChanged(int ms)
 
 void ArrayCollectorNode::onElementTypeChanged(const QString &id, const QString &name)
 {
-    if (id.isEmpty())
-        return;
+    // An empty id resets the node to untyped so the first arriving element
+    // latches the element type (AC4).
     m_elementType.id = id;
-    m_elementType.name = name.isEmpty() ? id : name;
+    m_elementType.name = id.isEmpty() ? QString() : (name.isEmpty() ? id : name);
 
     // An element-type change invalidates the buffered elements of the old type.
     if (!m_items.isEmpty()) {
@@ -268,7 +274,8 @@ void ArrayCollectorNode::emitArray()
 {
     // Zero-copy: the items hold the same shared_ptr objects the source
     // produced — the ArrayData block shares them, nothing is converted.
-    m_output = std::make_shared<ArrayData>(m_elementType, m_items);
+    // maxItems mirrors the collector's bounded capacity (AC1).
+    m_output = std::make_shared<ArrayData>(m_elementType, m_items, m_size);
     m_lastEmitMs = m_clock.elapsed();
     ++m_emitted;
     Q_EMIT dataUpdated(0);

@@ -15,6 +15,7 @@ private slots:
     // ── contract with the graph model ─────────────────────────────────────
     void portsAndDataTypes();
     void defaults();
+    void elementTypeLatchesOnFirstElement();
     void embeddedWidgetIsNull();
     void nameAndCaption();
 
@@ -36,6 +37,7 @@ private slots:
     void elementTypeCanBeChanged();
     void sizeChangeClampsAndTrims();
     void saveLoadRoundTrip();
+    void untypedSaveKeepsLatchOnLoad();
     void paramsChangedEmittedOnLoad();
 };
 

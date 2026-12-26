@@ -323,7 +323,7 @@ bool HeadlessEngine::buildGraphModel()
     if (!m_registry)
         return false;
 
-    m_graphModel = std::make_unique<QtNodes::DataFlowGraphModel>(m_registry);
+    m_graphModel = std::make_unique<Daqster::ArrayGraphModel>(m_registry);
 
     return true;
 }

@@ -240,7 +240,7 @@ throttle (`DisplayRefreshDriver`) и общия `ComputePool` (REQ-SW-PL-039); �
 | CustomShaderNode | Processing/Video | GPU-only runtime GLSL нод — Shadertoy-style `mainImage` contract, GLSL редактор + compile + error log + uniform контроли, port 0 in/out `VideoFrameData`, изисква хардуерен GL (REQ-SW-PL-029) |
 | FrameSamplerNode | Processing/Video | Ресемплиране на `VideoFrameData` — всеки N-ти кадър или max FPS, zero-copy passthrough (REQ-SW-PL-030) |
 | FrameWindowNode | Processing/Video | Входно семплиране — пази последните N кадъра (`window` 2…32) и ги публикува като един `FrameWindowData` блок, режими `full` / `everyFrame` / `interval`, zero-copy (REQ-SW-PL-086) |
-| ArrayCollectorNode | Processing/General | Генеричен ограничен колектор — N елемента от тип `T` → един `ArrayData` (`array:<T>`), режими `sliding` / `chunk` / `interval`, размер 1…64, zero-copy, броячи (REQ-SW-PL-112) |
+| ArrayCollectorNode | Processing/General | Генеричен ограничен колектор — N елемента от тип `T` → един `ArrayData` (`array:<T>`), latch на типа от първия елемент, режими `sliding` / `chunk` / `interval`, размер 1…64, zero-copy, броячи, `ArrayCollectorWidget` (REQ-SW-PL-112) |
 
 Всички Video нодове обменят данни от публичните shared NodeDataTypes (REQ-SW-PL-013). Източниковите нодове (`CameraSourceNode`, `VideoFileSourceNode`, `StreamSourceNode`) имат port 0 `VideoFrameData` ("video-frame", zero-copy); видео source-ите имат и port 1 `SampledData` (audio, appended last — REQ-SW-PL-022 AC 8). `VideoOutputNode` приема `VideoFrameData` и го дисплейва през GPU (вж. „Qt6 in-scene toggle" по-долу; Qt5: detached GL blit прозорец при `DAQSTER_GL_BLIT=1`). **Единственият *поточен* frame тип е `VideoFrameData`** — CPU обработката ползва lazy `VideoFrameData::asImage()` кеша. Отделно от него има `ImageData` (`"image"` / `"Image"`, един кадър, не поток; REQ-SW-PL-080) за генерирани/записани картинки: пренася се по `shared_ptr`, достъпът е по `const QImage&` и носи метаданни за възпроизводимост — той **не** е видео кадър и не се приема от тези нодове.
 
@@ -414,16 +414,17 @@ port 0 `Array<VideoFrameData>` (`"array:video-frame"`; `FrameWindowData` е тъ
 ### ArrayData и ArrayCollectorNode — генеричен контейнер (REQ-SW-PL-112)
 
 Публичният типизиран контейнер `ArrayData` (`src/plugins/common/NodeDataTypes/ArrayData.h`,
-канонично в QtNodesCore `include/QtNodes/internal/ArrayData.hpp`) обобщава
+канонично в публичното repo `daqster`, без промяна в `nodeeditor`) обобщава
 `FrameWindowData` (вече тънък `using` алиас): носи `elementType` +
 `QVector<Item{shared_ptr<NodeData>, timestampMs}>`, ограничен размер и zero-copy
 (само shared_ptr броячи). Типът е
 елементо-типизиран: `"array:<elementTypeId>"` (напр. `"array:video-frame"`,
 `"array:image"`), така че `Array<video-frame>` не може да се върже към `Array<image>`.
 
-- **Auto-wrap в графа:** `connectionPossible()` допуска изход `T` → вход `Array<T>`
-  (същият елементен тип), а при доставка (`addConnection` и `onOutPortDataUpdated`)
-  графът опакова скалара в `ArrayData` с 1 елемент. Обратното `Array<T>` → `T` е
+- **Auto-wrap в графа:** `Daqster::ArrayGraphModel` (`src/plugins/common/Scene/ArrayGraphModel.h`)
+  наследява `QtNodes::DataFlowGraphModel` за `HeadlessEngine` и `ChatGraphModel`,
+  допуска изход `T` → вход `Array<T>` (или latch-нат празен вход) и опакова
+  скалара в `ArrayData` с 1 елемент в `setPortData()`. Обратното `Array<T>` → `T` е
   забранено. Така `VideoFrameData` източник се закача директно към вход
   `array:video-frame` без междинен нод; N кадъра минават през колектора.
 - **`ArrayCollectorNode`** (`Processing/General`): вход `T`, изход `Array<T>`;
@@ -433,8 +434,10 @@ port 0 `Array<VideoFrameData>` (`"array:video-frame"`; `FrameWindowData` е тъ
   - `chunk` — събира N → излъчва веднъж → изчиства;
   - `interval` — най-много веднъж на `intervalMs` (първият елемент излъчва
     веднъж, после gate-ът се отваря след интервала), буферът пак се плъзга.
-  Елементният тип е `elementTypeId`/`elementTypeName` (по подразбиране
-  `video-frame` / `Video Frame`) и се сменя с `onElementTypeChanged()`/`load()`.
+  Елементният тип по подразбиране е празен и се **latch-ва от първия
+  пристигнал елемент**; може да се избере и явно с `elementTypeId`/
+  `elementTypeName` през `onElementTypeChanged()`, `load()` или `ArrayCollectorWidget`.
+  Изходният блок носи `maxItems() == size`.
 - **Наблюдаемост (IDEA-003):** `collectedCount()`, `emittedCount()`,
   `droppedCount()`, `bufferedCount()`; буферът никога не расте над `size` и
   бавен консуматор не блокира източника.

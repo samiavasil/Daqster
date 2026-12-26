@@ -1,6 +1,7 @@
 #include "test_array_auto_wrap.h"
 
-#include <QtNodes/DataFlowGraphModel>
+#include "Scene/ArrayGraphModel.h"
+
 #include <QtNodes/NodeDelegateModelRegistry>
 
 #include <QImage>
@@ -8,8 +9,8 @@
 
 #include <memory>
 
+using Daqster::ArrayGraphModel;
 using QtNodes::ConnectionId;
-using QtNodes::DataFlowGraphModel;
 using QtNodes::NodeData;
 using QtNodes::NodeDataType;
 using QtNodes::NodeDelegateModelRegistry;
@@ -66,7 +67,7 @@ struct WrapGraph
         m_typedSources.clear();
         m_inputs.clear();
 
-        graph = std::make_unique<DataFlowGraphModel>(registry);
+        graph = std::make_unique<ArrayGraphModel>(registry);
     }
 
     void setInputType(const NodeDataType &type) { m_inputType = type; }
@@ -99,7 +100,7 @@ struct WrapGraph
     }
 
     std::shared_ptr<NodeDelegateModelRegistry> registry;
-    std::unique_ptr<DataFlowGraphModel> graph;
+    std::unique_ptr<ArrayGraphModel> graph;
     NodeDataType m_inputType = ArrayData::typeFor(VideoFrameData().type());
     NodeDataType m_typedSourceType = ArrayData::typeFor(VideoFrameData().type());
     TestScalarSourceModel *scalarSource = nullptr;

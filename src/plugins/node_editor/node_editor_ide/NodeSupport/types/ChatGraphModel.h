@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Scene/ArrayGraphModel.h"
+
 #include <QtNodes/DataFlowGraphModel>
 
 #include <QHash>
@@ -10,10 +12,10 @@
 
 class QWidget;
 
-class ChatGraphModel : public QtNodes::DataFlowGraphModel
+class ChatGraphModel : public Daqster::ArrayGraphModel
 {
 public:
-    using QtNodes::DataFlowGraphModel::DataFlowGraphModel;
+    using Daqster::ArrayGraphModel::ArrayGraphModel;
 
     ChatGraphModel(std::shared_ptr<QtNodes::NodeDelegateModelRegistry> registry);
 

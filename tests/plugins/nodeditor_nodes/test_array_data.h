@@ -18,6 +18,8 @@ private slots:
     void itemsPreserveOrderAndTimestamps();
     void nullWrapReturnsNull();
     void helpersRecognizeArrayTypes();
+    void maxItemsAndElementTypeIdAreExposed();
+    void maxItemsDropsOldestItems();
     void containerIsNotCopyable();
 };
 
