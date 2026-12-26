@@ -2,6 +2,8 @@
 
 #include "nodeditor_nodes_core_export.h"
 
+#include "NodeDataTypes/FrameWindowData.h"
+
 #include "shared/IStoppable.h"
 
 #include <QtNodes/NodeDelegateModel>
@@ -15,7 +17,6 @@
 #include <memory>
 
 class DisplayRefreshDriver;
-class FrameWindowData;
 class QWidget;
 class FrameWindowDisplayNode;
 

@@ -11,6 +11,9 @@
 #include "test_frame_window_node.h"
 #include "test_image_data.h"
 #include "test_display_nodes.h"
+#include "test_array_data.h"
+#include "test_array_collector_node.h"
+#include "test_array_auto_wrap.h"
 
 // Shared main for the nodeditor_nodes video test classes. Each class is
 // declared in its own header so a single binary can run all of them through
@@ -63,6 +66,19 @@ int main(int argc, char *argv[])
         // REQ-SW-PL-090: the debug display models + the Embedding extension.
         TestDisplayNodes displayNodes;
         status |= QTest::qExec(&displayNodes, argc, argv);
+    }
+    {
+        // REQ-SW-PL-112: generic typed container Array<T> + auto-wrap + collector.
+        TestArrayData arrayData;
+        status |= QTest::qExec(&arrayData, argc, argv);
+    }
+    {
+        TestArrayCollectorNode arrayCollector;
+        status |= QTest::qExec(&arrayCollector, argc, argv);
+    }
+    {
+        TestArrayAutoWrap arrayAutoWrap;
+        status |= QTest::qExec(&arrayAutoWrap, argc, argv);
     }
     return status;
 }

@@ -7,6 +7,8 @@
 #include <capabilities/IRuntimeHost.h>   // ControlPlaneOptions (REQ-SW-PL-054)
 #include "RuntimeController.h"
 
+#include "Scene/ArrayGraphModel.h"
+
 #include <QtNodes/NodeDelegateModel>
 #include <QtNodes/NodeDelegateModelRegistry>
 #include <QtNodes/DataFlowGraphModel>
@@ -144,7 +146,7 @@ private:
     // Plugin manager and registry
     Daqster::QPluginManager* m_pluginManager = nullptr;
     std::shared_ptr<QtNodes::NodeDelegateModelRegistry> m_registry;
-    std::unique_ptr<QtNodes::DataFlowGraphModel> m_graphModel;
+    std::unique_ptr<Daqster::ArrayGraphModel> m_graphModel;
 
     // Flow UI section (for autoStart, etc.)
     struct NodeUi {

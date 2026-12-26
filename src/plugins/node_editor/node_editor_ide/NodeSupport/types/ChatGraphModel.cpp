@@ -5,7 +5,7 @@
 #include <QWidget>
 
 ChatGraphModel::ChatGraphModel(std::shared_ptr<QtNodes::NodeDelegateModelRegistry> registry)
-    : QtNodes::DataFlowGraphModel(registry)
+    : Daqster::ArrayGraphModel(registry)
 {
     // Drop the cached widget together with the node. The widget itself is owned
     // by the QGraphicsProxyWidget that embeds it, so we only forget the pointer.
@@ -91,5 +91,5 @@ QVariant ChatGraphModel::nodeData(QtNodes::NodeId nodeId, QtNodes::NodeRole role
             return QtNodes::widgetRoleData(widget);
         return QVariant(); // No widget
     }
-    return QtNodes::DataFlowGraphModel::nodeData(nodeId, role);
+    return Daqster::ArrayGraphModel::nodeData(nodeId, role);
 }
