@@ -917,14 +917,23 @@ void LocalServerService::sweepOrphans()
 void LocalServerService::probeExistingServer()
 {
     // Which port is "well-known"? The one fixed by the spec, otherwise the port
-    // WE last started a server of this kind on (the file), otherwise the start
-    // of the range.
-    m_probePort = m_spec.preferredPort;
-    if (m_probePort <= 0) {
-        m_probePort = recordedPortFor(m_spec.kind);
-        if (m_probePort <= 0)
-            m_probePort = m_spec.portRangeStart;
+    // WE last started a server of this kind on (the file). Without either there
+    // is nothing to adopt: probing the start of the range blindly would reuse
+    // another kind's server (e.g. whisper-server on 18080 answering `/health`)
+    // and then ask it the new kind's protocol.
+    const int recorded = recordedPortFor(m_spec.kind);
+    if (m_spec.preferredPort <= 0 && recorded <= 0) {
+        m_state = State::Starting;
+        // Асинхронно, както е нормалната проба: `start()` трябва да върне
+        // управлението, за да може друг `start()` на същия вид да види ключалката
+        // и да се върне към reuse вместо да блокира в `acquireStartLock`.
+        QTimer::singleShot(0, this, [this] {
+            if (m_state == State::Starting && !m_stopping)
+                launch(m_spec.portRangeStart);
+        });
+        return;
     }
+    m_probePort = m_spec.preferredPort > 0 ? m_spec.preferredPort : recorded;
 
     m_state = State::Starting;
 

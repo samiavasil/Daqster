@@ -49,6 +49,10 @@ private slots:
     /// A second `start()` against a running server → reuse, **one** process.
     void secondStartReusesRunningServer();
 
+    /// Two different kinds on the same range get their own ports/processes;
+    /// one kind must not adopt the other kind's server on the range start.
+    void differentKindsDoNotReuseEachOther();
+
     /// Two starts of the same `kind` without waiting → **one** process (the lock).
     void secondStartWithSameKindDoesNotLaunchSecondProcess();
 

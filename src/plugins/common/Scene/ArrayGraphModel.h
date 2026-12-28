@@ -8,10 +8,12 @@
 // derives from it), so connection checks and data delivery share ONE rule.
 
 #include "NodeDataTypes/ArrayData.h"
+#include "capabilities/IConnectionFilter.h"
 
 #include <QtNodes/DataFlowGraphModel>
 #include <QtNodes/Definitions>
 #include <QtNodes/NodeData>
+#include <QtNodes/NodeDelegateModel>
 
 #include <QVariant>
 
@@ -41,23 +43,30 @@ public:
 
     bool connectionPossible(QtNodes::ConnectionId const connectionId) const override
     {
-        if (QtNodes::DataFlowGraphModel::connectionPossible(connectionId))
-            return true;
-
-        const auto outType = portData(connectionId.outNodeId,
-                                      QtNodes::PortType::Out,
-                                      connectionId.outPortIndex,
-                                      QtNodes::PortRole::DataType)
-                                 .value<QtNodes::NodeDataType>();
-        const auto inType = portData(connectionId.inNodeId,
-                                     QtNodes::PortType::In,
-                                     connectionId.inPortIndex,
-                                     QtNodes::PortRole::DataType)
-                                .value<QtNodes::NodeDataType>();
-        if (!autoWrapApplies(outType, inType))
+        bool possible = QtNodes::DataFlowGraphModel::connectionPossible(connectionId);
+        if (!possible) {
+            const auto outType = portData(connectionId.outNodeId,
+                                          QtNodes::PortType::Out,
+                                          connectionId.outPortIndex,
+                                          QtNodes::PortRole::DataType)
+                                     .value<QtNodes::NodeDataType>();
+            const auto inType = portData(connectionId.inNodeId,
+                                         QtNodes::PortType::In,
+                                         connectionId.inPortIndex,
+                                         QtNodes::PortRole::DataType)
+                                    .value<QtNodes::NodeDataType>();
+            possible = autoWrapApplies(outType, inType)
+                       && baseLayoutChecks(connectionId);
+        }
+        if (!possible)
             return false;
 
-        return baseLayoutChecks(connectionId);
+        // A node may refuse a port (e.g. inactive for the selected descriptor)
+        // before the edge exists; both endpoints are asked.
+        return portFilterAllows(connectionId.outNodeId, QtNodes::PortType::Out,
+                                connectionId.outPortIndex)
+               && portFilterAllows(connectionId.inNodeId, QtNodes::PortType::In,
+                                   connectionId.inPortIndex);
     }
 
     bool setPortData(QtNodes::NodeId nodeId,
@@ -97,6 +106,19 @@ public:
     }
 
 private:
+    bool portFilterAllows(QtNodes::NodeId nodeId,
+                          QtNodes::PortType portType,
+                          QtNodes::PortIndex portIndex) const
+    {
+        auto *model = const_cast<ArrayGraphModel *>(this)
+                          ->delegateModel<QtNodes::NodeDelegateModel>(nodeId);
+        if (!model)
+            return true;
+        if (auto *filter = dynamic_cast<Daqster::IConnectionFilter *>(model))
+            return filter->portConnectionPossible(portType, portIndex);
+        return true;
+    }
+
     /// Same port-vacancy, bounds and loop checks as
     /// DataFlowGraphModel::connectionPossible(), using only the public API.
     bool baseLayoutChecks(QtNodes::ConnectionId const connectionId) const

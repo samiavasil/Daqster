@@ -18,6 +18,7 @@ Capability интерфейсите са **header-only** договори в
 | [`IMenuProvider`](#imenuprovider) | Плъгинът добавя действия на произволно място в менюто на хоста (`Tools → AI Setup`) | `QPluginManager::menuProviders()` |
 | [`IProblemFixer`](#iproblemfixer) | Плъгинът предлага „Поправи“ за проблем, който сам е докладвал при отваряне | `QPluginManager::problemFixers()` |
 | [`INodeConfigSchema`](#inodeconfigschema) | Widget-free JSON Schema фрагмент за конфигурацията на нод | `dynamic_cast` върху модел инстанцията |
+| [`IConnectionFilter`](#iconnectionfilter) | Нод отказва връзка към порт преди `addConnection` (напр. неактивен порт) | `dynamic_cast` върху модел инстанцията |
 | [`IRuntimeHost`](#iruntimehost) | Runtime host плъгин (headless/GUI) + optional control plane | `QPluginManager::runtimeHosts()` |
 | [`IStartable`](#istartable--istoppable) | Нодове с потребителско „Start" действие | `dynamic_cast` |
 | [`IStoppable`](#istartable--istoppable) | Нодове с фонова работа (threads/timers), идемпотентен `stop()` | `dynamic_cast` |
@@ -57,6 +58,27 @@ virtual QWidget* widgetFor(QtNodes::NodeDelegateModel* model) = 0;  // nullptr =
 
 Така `NodeditorNodesCore` връща `nullptr` от `embeddedWidget()` и остава без
 QtWidgets, а `NodeditorNodesGui` държи всички widget-и.
+
+## IConnectionFilter
+
+Нод може да откаже връзка към порт **преди** реброто да влезе в графа —
+напр. порт, неактивен за избрания модел/описател. `Daqster::ArrayGraphModel`
+пита двата края на всяка връзка; декларативният тип и `ConnectionPolicy`
+остават непроменени:
+
+```cpp
+class IConnectionFilter {
+public:
+    virtual ~IConnectionFilter() = default;
+    virtual bool portConnectionPossible(QtNodes::PortType portType,
+                                        QtNodes::PortIndex portIndex) const = 0;
+};
+```
+
+Интерфейсът е plain (non-`QObject`), header-only в
+`src/plugins/common/capabilities/IConnectionFilter.h`, открива се с
+`dynamic_cast` върху `NodeDelegateModel` инстанцията. Без филтър връзката
+остава разрешена, ако типът и политиката я допускат.
 
 ## IStatusBarProvider
 
