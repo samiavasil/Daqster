@@ -74,7 +74,7 @@ NodeDataType FrameWindowNode::dataType(PortType portType, PortIndex portIndex) c
 {
     Q_UNUSED(portIndex);
     if (portType == PortType::Out)
-        return FrameWindowData().type();
+        return ArrayData::typeFor(VideoFrameData().type());
     return VideoFrameData().type();
 }
 
@@ -98,6 +98,8 @@ void FrameWindowNode::setInData(std::shared_ptr<NodeData> data, PortIndex portIn
         return;
     }
 
+    // FrameWindowData::Item is ArrayData::Item; the frame converts to
+    // shared_ptr<NodeData> without copying pixels.
     m_items.append(FrameWindowData::Item{frame, m_clock.elapsed()});
     trimWindow();
 
@@ -163,7 +165,7 @@ void FrameWindowNode::emitWindow()
 {
     // Zero-copy: the window items hold the same shared_ptr objects the source
     // produced — the block shares them, nothing is converted or copied.
-    m_output = std::make_shared<FrameWindowData>(m_items);
+    m_output = std::make_shared<FrameWindowData>(VideoFrameData().type(), m_items);
     m_lastEmitMs = m_clock.elapsed();
     Q_EMIT dataUpdated(0);
 }

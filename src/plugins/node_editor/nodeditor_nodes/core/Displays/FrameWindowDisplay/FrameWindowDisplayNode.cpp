@@ -60,7 +60,7 @@ NodeDataType FrameWindowDisplayNode::dataType(PortType portType, PortIndex portI
 {
     Q_UNUSED(portType);
     Q_UNUSED(portIndex);
-    return FrameWindowData().type();
+    return ArrayData::typeFor(VideoFrameData().type());
 }
 
 std::shared_ptr<NodeData> FrameWindowDisplayNode::outData(PortIndex port)
@@ -78,20 +78,23 @@ void FrameWindowDisplayNode::setInData(std::shared_ptr<NodeData> data, PortIndex
     // reference counts only; no pixel buffer is touched.
     const std::shared_ptr<const FrameWindowData> window =
         std::dynamic_pointer_cast<const FrameWindowData>(data);
+    // An Array<T> of another element type is not a frame window.
+    const bool isVideoWindow =
+        window && window->elementType().id == VideoFrameData().type().id;
 
     NodeValidationState s;
-    if (window && !window->isEmpty()) {
+    if (isVideoWindow && !window->isEmpty()) {
         m_messages += 1;
         m_lastWindow = window;
         m_lastArrivalMs = m_clock.elapsed();
         s._state = NodeValidationState::State::Valid;
         m_driver->markDirty();
-    } else if (window) {
+    } else if (isVideoWindow) {
         s._state = NodeValidationState::State::Warning;
         s._stateMessage = QStringLiteral("Frame window is empty");
     } else if (data) {
         s._state = NodeValidationState::State::Warning;
-        s._stateMessage = QStringLiteral("Expected FrameWindowData (\"frame-window\")");
+        s._stateMessage = QStringLiteral("Expected Array<video-frame> (\"array:video-frame\")");
     } else {
         m_lastWindow.reset();
         s._state = NodeValidationState::State::Warning;
@@ -124,7 +127,8 @@ FrameWindowDisplaySnapshot FrameWindowDisplayNode::buildSnapshot(const FrameWind
     // order like the window itself.
     const int first = items.size() - wanted;
     for (int i = first; i < items.size(); ++i) {
-        const std::shared_ptr<VideoFrameData> &frame = items.at(i).frame;
+        const std::shared_ptr<VideoFrameData> frame =
+            std::dynamic_pointer_cast<VideoFrameData>(items.at(i).data);
         if (!frame || !frame->hasFrame()) {
             ++snapshot.skipped;
             continue;

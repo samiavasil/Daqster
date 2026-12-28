@@ -110,6 +110,8 @@ set(GUI_WIDGETS
     Processing/Video/FrameSamplerWidget.cpp
     Processing/Video/FrameWindowWidget.h
     Processing/Video/FrameWindowWidget.cpp
+    Processing/Generic/ArrayCollectorWidget.h
+    Processing/Generic/ArrayCollectorWidget.cpp
     Processing/Video/CustomShaderWidget.h
     Processing/Video/CustomShaderWidget.cpp
     Processing/Video/VideoEffectWidget.h
@@ -168,6 +170,7 @@ create_plugin(NodeditorNodesGui
         ${DAQSTER_SOURCE_DIR}/src/plugins/node_editor/nodeditor_nodes/core/Sources/Video
         ${DAQSTER_SOURCE_DIR}/src/plugins/node_editor/nodeditor_nodes/core/Sinks/Video
         ${DAQSTER_SOURCE_DIR}/src/plugins/node_editor/nodeditor_nodes/core/Processing/Video
+        ${DAQSTER_SOURCE_DIR}/src/plugins/node_editor/nodeditor_nodes/core/Processing/Generic
         ${DAQSTER_SOURCE_DIR}/src/plugins/node_editor/nodeditor_nodes/core/Sources/GpuMonitor
         ${DAQSTER_SOURCE_DIR}/src/plugins/node_editor/nodeditor_nodes/core/Sources/JackDetect
         ${DAQSTER_SOURCE_DIR}/src/plugins/node_editor/nodeditor_nodes/core/Sources/Pcap
@@ -185,6 +188,7 @@ create_plugin(NodeditorNodesGui
 
         ${CMAKE_CURRENT_SOURCE_DIR}/Sources/Video
         ${CMAKE_CURRENT_SOURCE_DIR}/Processing/Video
+        ${CMAKE_CURRENT_SOURCE_DIR}/Processing/Generic
         ${CMAKE_CURRENT_SOURCE_DIR}/Sinks/Video
         ${CMAKE_CURRENT_SOURCE_DIR}/Sources/PlutoSdr
         ${CMAKE_CURRENT_SOURCE_DIR}/Sources/SystemMonitor

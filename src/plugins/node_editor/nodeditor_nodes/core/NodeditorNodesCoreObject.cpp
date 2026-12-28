@@ -12,6 +12,7 @@
 #include "Processing/Video/CustomShaderNode.h"
 #include "Processing/Video/FrameSamplerNode.h"
 #include "Processing/Video/FrameWindowNode.h"
+#include "Processing/Generic/ArrayCollectorNode.h"
 #include "Processing/Audio/BlockResizerNode.h"
 #include "Processing/Audio/SampleDecimatorNode.h"
 #include "Processing/Audio/SampleResamplerNode.h"
@@ -93,6 +94,8 @@ void NodeditorNodesCoreObject::registerNodes(QtNodes::NodeDelegateModelRegistry&
     registry.registerModel<CustomShaderNode>("Processing/Video");
     registry.registerModel<FrameSamplerNode>("Processing/Video");
     registry.registerModel<FrameWindowNode>("Processing/Video");
+    // REQ-SW-PL-112: generic bounded collector N elements -> Array<T>.
+    registry.registerModel<ArrayCollectorNode>("Processing/General");
     // Audio rate domain (REQ-SW-PL-092): re-package, decimate, resample.
     registry.registerModel<BlockResizerNode>("Processing/Audio");
     registry.registerModel<SampleDecimatorNode>("Processing/Audio");
@@ -183,6 +186,8 @@ void NodeditorNodesCoreObject::registerNodesHeadless(QtNodes::NodeDelegateModelR
     registry.registerModel<CustomShaderNode>("Processing/Video");
     registry.registerModel<FrameSamplerNode>("Processing/Video");
     registry.registerModel<FrameWindowNode>("Processing/Video");
+    // REQ-SW-PL-112: generic bounded collector N elements -> Array<T>.
+    registry.registerModel<ArrayCollectorNode>("Processing/General");
     // Audio rate domain (REQ-SW-PL-092): re-package, decimate, resample.
     registry.registerModel<BlockResizerNode>("Processing/Audio");
     registry.registerModel<SampleDecimatorNode>("Processing/Audio");

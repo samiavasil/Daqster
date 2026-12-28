@@ -47,9 +47,10 @@ void TestFrameWindowNode::portsAndDataTypes()
     QCOMPARE(node.nPorts(PortType::None), 0u);
 
     QCOMPARE(node.dataType(PortType::In, 0).id, QStringLiteral("video-frame"));
-    QCOMPARE(node.dataType(PortType::Out, 0).id, QStringLiteral("frame-window"));
-    QCOMPARE(FrameWindowData().type().id, QStringLiteral("frame-window"));
-    QCOMPARE(FrameWindowData().type().name, QStringLiteral("Frame Window"));
+    QCOMPARE(node.dataType(PortType::Out, 0).id, QStringLiteral("array:video-frame"));
+    QCOMPARE(node.dataType(PortType::Out, 0).name, QStringLiteral("Array<Video Frame>"));
+    QCOMPARE(ArrayData::typeFor(VideoFrameData().type()).id,
+             QStringLiteral("array:video-frame"));
 }
 
 void TestFrameWindowNode::embeddedWidgetIsNull()
@@ -152,9 +153,10 @@ void TestFrameWindowNode::windowKeepsOnlyLastFrames()
     QVERIFY(window);
     QCOMPARE(window->count(), 3);
     // The oldest frame was evicted; order is arrival order.
-    QCOMPARE(window->items().at(0).frame.get(), second.get());
-    QCOMPARE(window->items().at(1).frame.get(), third.get());
-    QCOMPARE(window->items().at(2).frame.get(), fourth.get());
+    QCOMPARE(window->elementType().id, QStringLiteral("video-frame"));
+    QCOMPARE(window->items().at(0).data.get(), static_cast<NodeData *>(second.get()));
+    QCOMPARE(window->items().at(1).data.get(), static_cast<NodeData *>(third.get()));
+    QCOMPARE(window->items().at(2).data.get(), static_cast<NodeData *>(fourth.get()));
     QVERIFY(window->firstTimestampMs() <= window->lastTimestampMs());
 }
 
@@ -189,9 +191,11 @@ void TestFrameWindowNode::itemsShareTheInputSharedPointers()
     QCOMPARE(window->count(), 1);
 
     const auto &item = window->items().first();
-    QCOMPARE(item.frame.get(), input.get());               // same shared_ptr
-    QCOMPARE(item.frame.use_count() > 1, true);            // shared, not copied
-    QCOMPARE(item.frame->asImage().constBits(), inputBits); // same pixel buffer
+    const auto itemFrame = std::dynamic_pointer_cast<VideoFrameData>(item.data);
+    QVERIFY(itemFrame);
+    QCOMPARE(itemFrame.get(), input.get());               // same shared_ptr
+    QCOMPARE(itemFrame.use_count() > 1, true);            // shared, not copied
+    QCOMPARE(itemFrame->asImage().constBits(), inputBits); // same pixel buffer
 }
 
 // ── Empty input ──────────────────────────────────────────────────────────────

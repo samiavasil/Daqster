@@ -78,7 +78,7 @@ void TestDisplayNodes::frameWindowDisplayIsAConsumer()
     FrameWindowDisplayNode node;
     QCOMPARE(node.nPorts(PortType::In), 1u);
     QCOMPARE(node.nPorts(PortType::Out), 0u);
-    QCOMPARE(node.dataType(PortType::In, 0).id, QStringLiteral("frame-window"));
+    QCOMPARE(node.dataType(PortType::In, 0).id, QStringLiteral("array:video-frame"));
     QCOMPARE(node.outData(0), nullptr);
     QCOMPARE(node.embeddedWidget(), nullptr);
     QCOMPARE(node.name(), QStringLiteral("FrameWindowDisplay"));
@@ -237,7 +237,7 @@ void TestDisplayNodes::frameWindowSnapshotReportsMetadata()
     QVector<FrameWindowData::Item> items;
     for (int i = 0; i < 3; ++i)
         items.append(FrameWindowData::Item{makeFrame(i), 100 * (i + 1)});
-    const FrameWindowData window(items);
+    const FrameWindowData window(ArrayData::typeFor(VideoFrameData().type()), items);
 
     const FrameWindowDisplaySnapshot snapshot =
         FrameWindowDisplayNode::buildSnapshot(window, 2, 30);
@@ -256,7 +256,7 @@ void TestDisplayNodes::frameWindowKeepsAtMostFourThumbnails()
     QVector<FrameWindowData::Item> items;
     for (int i = 0; i < 6; ++i)
         items.append(FrameWindowData::Item{makeFrame(i), i});
-    const FrameWindowData window(items);
+    const FrameWindowData window(ArrayData::typeFor(VideoFrameData().type()), items);
 
     const FrameWindowDisplaySnapshot snapshot =
         FrameWindowDisplayNode::buildSnapshot(window, 1, 0);
@@ -278,7 +278,7 @@ void TestDisplayNodes::frameWindowWithoutCpuFramesIsMetadataOnly()
     QVector<FrameWindowData::Item> items;
     items.append(FrameWindowData::Item{VideoFrameData::fromTexture(handle), 10});
     items.append(FrameWindowData::Item{nullptr, 20});
-    const FrameWindowData window(items);
+    const FrameWindowData window(ArrayData::typeFor(VideoFrameData().type()), items);
 
     const FrameWindowDisplaySnapshot snapshot =
         FrameWindowDisplayNode::buildSnapshot(window, 1, 0);

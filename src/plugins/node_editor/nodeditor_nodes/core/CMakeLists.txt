@@ -100,6 +100,9 @@ set(VIDEO_NODES
     Processing/Video/FrameSamplerNode.cpp
     Processing/Video/FrameWindowNode.h
     Processing/Video/FrameWindowNode.cpp
+    # ── Generic typed container collector (REQ-SW-PL-112) ────────────────
+    Processing/Generic/ArrayCollectorNode.h
+    Processing/Generic/ArrayCollectorNode.cpp
     # ── Audio rate domain (REQ-SW-PL-092) ───────────────────────────────
     # Re-package / decimate / resample a SampledData stream. The DSP engines
     # live in DaqsterCommonLibrary (src/plugins/common/Dsp/); these files only
