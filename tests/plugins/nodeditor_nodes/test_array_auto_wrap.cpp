@@ -230,3 +230,19 @@ void TestArrayAutoWrap::arrayToArrayConnectionAllowed()
     QCOMPARE(g.input->receivedCount(), 1);
     QCOMPARE(g.input->lastData().get(), static_cast<NodeData *>(array.get()));
 }
+
+void TestArrayAutoWrap::connectionFilterRejectsPort()
+{
+    WrapGraph g;
+    const NodeId source = g.addTypedSource();
+    const NodeId sink = g.addInput();
+    QVERIFY(g.typedSource);
+    QVERIFY(g.input);
+
+    g.input->setAcceptConnections(false);
+    QVERIFY2(!g.graph->connectionPossible(WrapGraph::link(source, 0, sink, 0)),
+             "IConnectionFilter must refuse the edge before it is added");
+
+    g.input->setAcceptConnections(true);
+    QVERIFY(g.graph->connectionPossible(WrapGraph::link(source, 0, sink, 0)));
+}

@@ -353,6 +353,32 @@ void TestLocalServerService::secondStartReusesRunningServer()
     QVERIFY(!owner.isReady());
 }
 
+void TestLocalServerService::differentKindsDoNotReuseEachOther()
+{
+    if (stubBinary().isEmpty())
+        QSKIP("LOCAL_SERVER_STUB is not set (not built through CMake?)");
+    const int base = freePortBase(40);
+    QVERIFY2(base > 0, "no free port for the range");
+
+    LocalServerService first;
+    LocalServerService second;
+    first.start(stubSpecFor(m_kind, base));
+    QTRY_VERIFY_WITH_TIMEOUT(first.isReady(), 20000);
+    QVERIFY(first.isOwned());
+
+    second.start(stubSpecFor(m_kind + QStringLiteral("-other"), base));
+    QTRY_VERIFY_WITH_TIMEOUT(second.isReady(), 20000);
+    QVERIFY2(second.isOwned(), "a different kind must launch its own server");
+    QVERIFY2(!second.isReused(), "a different kind must not reuse the first server");
+    QVERIFY(second.port() != first.port());
+    QCOMPARE(second.port(), base + 1);
+
+    first.stop();
+    second.stop();
+    QVERIFY(!first.isReady());
+    QVERIFY(!second.isReady());
+}
+
 // ═══════════════════════════════════════════════════════════════════════
 //  2b. Two starts of the same kind at the same time: the lock, not luck
 // ═══════════════════════════════════════════════════════════════════════

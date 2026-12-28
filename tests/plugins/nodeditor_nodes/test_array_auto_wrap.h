@@ -3,6 +3,7 @@
 
 #include "NodeDataTypes/ArrayData.h"
 #include "NodeDataTypes/VideoFrameData.h"
+#include "capabilities/IConnectionFilter.h"
 
 #include <QtNodes/NodeDelegateModel>
 #include <QtTest>
@@ -90,7 +91,8 @@ private:
 };
 
 /// A consumer with a configurable input type that records what it was handed.
-class TestRecordingInputModel : public QtNodes::NodeDelegateModel
+class TestRecordingInputModel : public QtNodes::NodeDelegateModel,
+                                 public Daqster::IConnectionFilter
 {
     Q_OBJECT
 
@@ -128,9 +130,17 @@ public:
     int receivedCount() const { return m_received; }
     const std::shared_ptr<QtNodes::NodeData> &lastData() const { return m_last; }
 
+    bool portConnectionPossible(QtNodes::PortType, QtNodes::PortIndex) const override
+    {
+        return m_acceptConnections;
+    }
+
+    void setAcceptConnections(bool accept) { m_acceptConnections = accept; }
+
 private:
     QtNodes::NodeDataType m_inType;
     int m_received = 0;
+    bool m_acceptConnections = true;
     std::shared_ptr<QtNodes::NodeData> m_last;
 };
 
@@ -149,6 +159,7 @@ private slots:
     void arrayToScalarConnectionRejected();
     void scalarToScalarStillWorks();
     void arrayToArrayConnectionAllowed();
+    void connectionFilterRejectsPort();
 };
 
 #endif // TESTARRAYAUTOWRAP_H
