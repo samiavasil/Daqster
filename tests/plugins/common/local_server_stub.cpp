@@ -13,6 +13,9 @@
 //   --path <path>           which path answers 200 (default /health)
 //   --exit-after-ms <N>     exits by itself after N ms ("the process died while running")
 //   --exit-after-health     exits right after the first 200
+//   --dump-env <file>       writes `LD_LIBRARY_PATH=<value>` to <file> at startup
+//                           (tests that the launcher does not leak its own library
+//                           path to a managed server)
 //
 // A server may also be started with other host/port flags (`--listen-ip`,
 // `--listen-port` — `LocalServerSpec::portFlags`); both spellings are accepted.
@@ -22,6 +25,7 @@
 // Exit code 0 on a normal timer exit, 2 on bad arguments, 3 on a taken port.
 
 #include <QCoreApplication>
+#include <QFile>
 #include <QHostAddress>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -50,6 +54,7 @@ int main(int argc, char* argv[])
     int exitAfterMs = 0;
     bool exitAfterHealth = false;
     QString path = QStringLiteral("/health");
+    QString dumpEnvPath;
 
     for (int i = 1; i < args.size(); ++i) {
         const QString& arg = args.at(i);
@@ -66,6 +71,8 @@ int main(int argc, char* argv[])
             exitAfterMs = args.at(++i).toInt();
         } else if (arg == QLatin1String("--exit-after-health")) {
             exitAfterHealth = true;
+        } else if (arg == QLatin1String("--dump-env") && hasValue) {
+            dumpEnvPath = args.at(++i);
         } else {
             std::fprintf(stderr, "local_server_stub: unknown argument \"%s\"\n",
                          qPrintable(arg));
@@ -76,6 +83,16 @@ int main(int argc, char* argv[])
     if (port <= 0) {
         std::fprintf(stderr, "local_server_stub: missing --port\n");
         return 2;
+    }
+
+    if (!dumpEnvPath.isEmpty()) {
+        QFile dump(dumpEnvPath);
+        if (dump.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            dump.write("LD_LIBRARY_PATH=");
+            dump.write(qgetenv("LD_LIBRARY_PATH"));
+            dump.write("\n");
+            dump.close();
+        }
     }
 
     QTcpServer server;

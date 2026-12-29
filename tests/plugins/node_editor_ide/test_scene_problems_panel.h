@@ -17,6 +17,7 @@ private slots:
     void emptyProblemsHidePanel();
     void problemsFillListAndStoreIds();
     void activationEmitsNodeId();
+    void copyKeyCopiesSelectedProblem();
     void problemTextIncludesHint();
     void enterKeyActivatesSelectedRow();
     void panelStartsCollapsedAndExpands();

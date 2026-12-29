@@ -14,6 +14,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QSet>
 #include <QStandardPaths>
 #include <QTcpServer>
@@ -1067,7 +1068,16 @@ void LocalServerService::launch(int firstPort)
         m_proc = nullptr;
     }
     m_procOwner.setOwned(true);   // this process is always ours
-    if (!m_procOwner.start(m_spec.binary, args)) {
+    // A managed server is a self-contained executable (`RUNPATH=$ORIGIN`), but
+    // `LD_LIBRARY_PATH` is searched *before* RUNPATH. The IDE/launcher sets it
+    // to its own `bin/` for plugin loading; when a server bundles libraries
+    // with the same SONAME as the host (OmniVoice `tts-server` ships ggml 1.0
+    // while the host has ggml 1.3), the inherited path shadows the server's
+    // own libs and it fails to parse its codec ("failed to read tensor info").
+    // Launch managed servers with the inherited `LD_LIBRARY_PATH` removed.
+    QProcessEnvironment childEnvironment = QProcessEnvironment::systemEnvironment();
+    childEnvironment.remove(QStringLiteral("LD_LIBRARY_PATH"));
+    if (!m_procOwner.start(m_spec.binary, args, {}, childEnvironment)) {
         fail(QStringLiteral("%1: the process could not start (%2)")
                  .arg(m_spec.kind, m_spec.binary));
         return;

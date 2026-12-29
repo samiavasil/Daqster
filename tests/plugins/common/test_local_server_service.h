@@ -105,6 +105,11 @@ private slots:
     /// The default pair is still `--host`/`--port`.
     void defaultFlagsUnchanged();
 
+    /// Managed servers do not inherit the launcher's `LD_LIBRARY_PATH`: a
+    /// self-contained server (e.g. OmniVoice `tts-server` with its own ggml)
+    /// must resolve its own libs, not the host's same-SONAME copies.
+    void managedServersDoNotInheritLibraryPath();
+
 private:
     /// The spec for this test's stub: its own `kind` on top of `stubSpecFor()`.
     Daqster::LocalServerSpec stubSpec(int base) const;

@@ -955,6 +955,49 @@ void TestLocalServerService::invalidPortFlagsAreRejected()
     }
 }
 
+void TestLocalServerService::managedServersDoNotInheritLibraryPath()
+{
+    if (stubBinary().isEmpty())
+        QSKIP("LOCAL_SERVER_STUB is not set (not built through CMake?)");
+    const int base = freePortBase(32);
+    QVERIFY2(base > 0, "no free port for the range");
+    QTemporaryDir dumpDir;
+    QVERIFY(dumpDir.isValid());
+    const QString dumpFile = dumpDir.filePath(QStringLiteral("env.txt"));
+
+    const bool hadPrevious = qEnvironmentVariableIsSet("LD_LIBRARY_PATH");
+    const QByteArray previous = qgetenv("LD_LIBRARY_PATH");
+    struct RestoreLibraryPath {
+        bool had;
+        QByteArray value;
+        ~RestoreLibraryPath()
+        {
+            if (had)
+                qputenv("LD_LIBRARY_PATH", value);
+            else
+                qunsetenv("LD_LIBRARY_PATH");
+        }
+    } restore{hadPrevious, previous};
+    qputenv("LD_LIBRARY_PATH", QByteArrayLiteral("/polluted/lib"));
+
+    LocalServerService service;
+    LocalServerSpec spec = stubSpec(base);
+    spec.arguments << QStringLiteral("--dump-env") << dumpFile;
+    QString error;
+    service.start(spec, &error);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QTRY_VERIFY_WITH_TIMEOUT(service.isReady(), 20000);
+
+    QFile dump(dumpFile);
+    QVERIFY2(dump.open(QIODevice::ReadOnly), qPrintable(dumpFile));
+    const QByteArray content = dump.readAll();
+    QVERIFY2(!content.contains("/polluted/lib"),
+             qPrintable(QStringLiteral("child inherited LD_LIBRARY_PATH: %1")
+                            .arg(QString::fromLocal8Bit(content))));
+    QCOMPARE(content.trimmed(), QByteArrayLiteral("LD_LIBRARY_PATH="));
+    service.stop();
+}
+
 void TestLocalServerService::defaultFlagsUnchanged()
 {
     if (stubBinary().isEmpty())
