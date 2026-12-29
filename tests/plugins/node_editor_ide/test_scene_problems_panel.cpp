@@ -3,6 +3,7 @@
 #include "SceneProblemsPanel.h"
 
 #include <QApplication>
+#include <QClipboard>
 #include <QKeyEvent>
 #include <QListWidget>
 #include <QSignalSpy>
@@ -93,6 +94,26 @@ void TestSceneProblemsPanel::activationEmitsNodeId()
     panel.activateRow(5);
     panel.activateRow(-1);
     QCOMPARE(spy.count(), 1);
+}
+
+void TestSceneProblemsPanel::copyKeyCopiesSelectedProblem()
+{
+    QWidget host;
+    SceneProblemsPanel panel(&host);
+    const QVector<Daqster::SceneOpenProblem> problems{
+        makeProblem(QStringLiteral("3"), QStringLiteral("Chat"),
+                    QStringLiteral("моделът липсва"), QStringLiteral("изтеглете го")),
+        makeProblem(QStringLiteral("5"), QStringLiteral("Model"),
+                    QStringLiteral("tts-server падна"), QString()),
+    };
+    panel.setProblems(problems);
+    panel.listWidget()->setCurrentRow(1);
+
+    QApplication::clipboard()->setText(QString());
+    QTest::keyClick(panel.listWidget(), Qt::Key_C, Qt::ControlModifier);
+
+    QCOMPARE(QApplication::clipboard()->text(),
+             SceneProblemsPanel::textForProblem(problems.at(1)));
 }
 
 void TestSceneProblemsPanel::problemTextIncludesHint()

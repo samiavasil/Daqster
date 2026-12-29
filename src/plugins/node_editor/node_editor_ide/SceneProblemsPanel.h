@@ -97,6 +97,11 @@ Q_SIGNALS:
 
 private:
     void toggleCollapsed();
+    /// Copies the selected (or current) problem as plain text; nothing when
+    /// there is no row. Ctrl+C and the row context menu call this.
+    void copyCurrentProblem();
+    /// Copies every listed problem, one per line (context menu).
+    void copyAllProblems();
     /// Builds the row widget: the text plus, when a fixer handles the problem,
     /// a "Поправи" button. Keeps `item->text()` intact for logs and tests.
     void installRowWidget(QListWidgetItem* item, int index,
