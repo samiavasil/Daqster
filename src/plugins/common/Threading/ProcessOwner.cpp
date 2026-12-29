@@ -15,7 +15,8 @@ namespace {
 constexpr int kStartWaitMs = 500;
 } // namespace
 
-bool ProcessOwner::start(const QString &program, const QStringList &args, const QString &workDir)
+bool ProcessOwner::start(const QString &program, const QStringList &args,
+                         const QString &workDir, const QProcessEnvironment &environment)
 {
     if (program.trimmed().isEmpty())
         return false;
@@ -29,6 +30,8 @@ bool ProcessOwner::start(const QString &program, const QStringList &args, const 
     auto *process = new QProcess();
     if (!workDir.isEmpty())
         process->setWorkingDirectory(workDir);
+    if (!environment.isEmpty())
+        process->setProcessEnvironment(environment);
 
     m_process = process;
     m_created = true;

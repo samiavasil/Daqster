@@ -37,6 +37,7 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QString>
 #include <QStringList>
 
@@ -77,11 +78,16 @@ public:
     /// Start `program` with `args`.
     ///
     /// @param workDir Working directory for the child; empty = inherit.
+    /// @param environment The child's environment; empty = inherit the parent's
+    ///        environment unchanged (the default, so existing callers are not
+    ///        affected). A caller that launches a self-contained server passes
+    ///        a sanitized copy (e.g. without the parent's `LD_LIBRARY_PATH`).
     /// @return false when a process is already running, or when `program` is
     ///         empty. A failed *exec* (missing binary) is still a started
     ///         QProcess — it reports via `errorOccurred` and finishes; use
     ///         isRunning()/stop() for that.
-    bool start(const QString &program, const QStringList &args, const QString &workDir = {});
+    bool start(const QString &program, const QStringList &args, const QString &workDir = {},
+               const QProcessEnvironment &environment = QProcessEnvironment());
 
     /// Ask the process to exit, then kill it if it does not, in bounded time.
     ///
